@@ -1098,6 +1098,13 @@ Object.keys(cosByItem).forEach(code => {
         return a + (Number(r.credit)||0);
       }, 0);
 
+      // Personal Drawings paid from a card account (Card Settlement Ledger, in-month).
+      // Saved by the Other Cash Payments card branch with txn_type "drawing".
+      const cardPersonalDrawings = (cardLedgerAll||[]).reduce((a,r) => {
+        if (r.txn_type !== "drawing") return a;
+        return a + (Number(r.debit)||0);
+      }, 0);
+
       // Other Cash Payment breakdown by category (BB CASH/BBB/UBB/DBB/
       // K.K Loan/UG Discount/Other) — same cashLedgerTxns source as
       // otherCashPayments above (already month-scoped via inMonth()),
@@ -1327,7 +1334,7 @@ Object.keys(cosByItem).forEach(code => {
       // Only commit this response if no newer load() has started since —
      // otherwise an older, slower call would clobber a newer, faster one.
      if (requestId !== loadIdRef.current) return;
-         setData({ inv, coa, totalSalesAmt, totalReturns, netSalesAmt, openingStockVal, openingStockByCode, totalPurchase, totalPurchaseEmpty, purBySup, transInAmt, transOutAmt, endStockVal, endStockByCode, costOfSales, grossProfit, openingStockValIS, totalPurchaseIS, purMainBySupIS, endStockValIS, openingStockByCodeIS, openingStockOrderIS,endStockByCodeIS,endStockOrderIS, stockValBySupplierIS, discBySup, emptyDiscBySup, empSoldByName, empRetByName, totalDiscPayment, totalDiscEmpty, sup6PctDiscBySup, supVatDiscBySup, totalSup6PctDisc, totalSupVatDisc, sup8PctDiscBySup, totalSup8PctDisc, sup8VatDiscBySup,totalSup8VatDisc, totalLuxuryDisc, totalOtherInc, totalIncome, totalEmpSold, totalEmpRet, expByAcc, expSaleMkt, expAdmin, expFinance, expOther, expDetail, totalExp, netProfit, emptyStockVal, cashBal, bankBal, cashBF, bankBF, arBal, apInvoices, apPayments, apBal, totalCurrentAssets, totalCurrentLiab, totalAssets, ownerEquity, coaNonCurrentAssets, coaCurrentLiab, coaNonCurrentLiab, coaCapital, cashFlowIn, cashFlowOut, netCashFlow, bankDeposit, totalCardSettle, totalDailySaleCash, personalDrawings, bankPersonalDrawings, otherCashPayments, otherPayments, ocpByCategory, cashLedger, bankLedger, salesByDay, expByDay, sales, purchases, expenses, returns, transfers, cosByItem, empDailyData, empItemMeta, empSupplierGroups, empOpeningByItem, capitalByParty, totalCapitalIn, totalCapitalOut, crateLedgerAll, cardLedgerAll, stockValBySupplier,  positionLedgerAll, emptyLoanRows, emptyLoanStockVal, emptyStockValLegacy, visaCardInterestAdd, visaCardInterestLedger, emptyDeductionIS, emptyPintsQtyIS, emptyNipsQtyIS, csProfitTotalIS, priceHistoryOtherInc });
+         setData({ inv, coa, totalSalesAmt, totalReturns, netSalesAmt, openingStockVal, openingStockByCode, totalPurchase, totalPurchaseEmpty, purBySup, transInAmt, transOutAmt, endStockVal, endStockByCode, costOfSales, grossProfit, openingStockValIS, totalPurchaseIS, purMainBySupIS, endStockValIS, openingStockByCodeIS, openingStockOrderIS,endStockByCodeIS,endStockOrderIS, stockValBySupplierIS, discBySup, emptyDiscBySup, empSoldByName, empRetByName, totalDiscPayment, totalDiscEmpty, sup6PctDiscBySup, supVatDiscBySup, totalSup6PctDisc, totalSupVatDisc, sup8PctDiscBySup, totalSup8PctDisc, sup8VatDiscBySup,totalSup8VatDisc, totalLuxuryDisc, totalOtherInc, totalIncome, totalEmpSold, totalEmpRet, expByAcc, expSaleMkt, expAdmin, expFinance, expOther, expDetail, totalExp, netProfit, emptyStockVal, cashBal, bankBal, cashBF, bankBF, arBal, apInvoices, apPayments, apBal, totalCurrentAssets, totalCurrentLiab, totalAssets, ownerEquity, coaNonCurrentAssets, coaCurrentLiab, coaNonCurrentLiab, coaCapital, cashFlowIn, cashFlowOut, netCashFlow, bankDeposit, totalCardSettle, totalDailySaleCash, personalDrawings, bankPersonalDrawings, cardPersonalDrawings, otherCashPayments, otherPayments, ocpByCategory, cashLedger, bankLedger, salesByDay, expByDay, sales, purchases, expenses, returns, transfers, cosByItem, empDailyData, empItemMeta, empSupplierGroups, empOpeningByItem, capitalByParty, totalCapitalIn, totalCapitalOut, crateLedgerAll, cardLedgerAll, stockValBySupplier,  positionLedgerAll, emptyLoanRows, emptyLoanStockVal, emptyStockValLegacy, visaCardInterestAdd, visaCardInterestLedger, emptyDeductionIS, emptyPintsQtyIS, emptyNipsQtyIS, csProfitTotalIS, priceHistoryOtherInc });
     } catch (err) {
       console.error("Reports load error:", err);
     } finally {
@@ -1423,7 +1430,7 @@ Object.keys(cosByItem).forEach(code => {
   const manualNet = manualEntries.reduce((a, e) => a + signedManual(e), 0);
   // Existing Other Income + Price History value + manual entries (each counted once)
   const totalOtherIncIS = totalOtherInc + priceHistoryOtherInc + manualNet;
-    const totalIncome = grossProfit + totalOtherIncIS;
+  const totalIncome = grossProfit + totalOtherIncIS;
   // Visa card interest is part of Finance Charge here (added once, not in d.totalExp)
   const expFinanceIS = expFinance + visaCardInterestAdd;
   const totalExpIS   = totalExp + visaCardInterestAdd;
@@ -1549,9 +1556,9 @@ Object.keys(cosByItem).forEach(code => {
 
        <TRSplit label="Price Increase/Decrease" col2={Math.abs(priceHistoryOtherInc)} neg={priceHistoryOtherInc < 0} indent={1} />
 
-          {manualEntries.map(e => (
+        {manualEntries.map(e => (
         <TRSplit key={`mo-${e.id}`} label={e.description}
-          col2={Number(e.amount) || 0} neg={e.sign === "-"} indent={1} />
+        col2={Number(e.amount) || 0} neg={e.sign === "-"} indent={1} />
       ))}
 
       <TR label="Total Other Income" val={totalOtherIncIS} bold total />
@@ -1712,12 +1719,12 @@ function computeStockExcessMonth({ sales, inv, ov, ledger, bfBal, from, to }) {
 // Per PDF: Owner's Capital + Net Profit - Drawings - Commission = Total Capital
 // ══════════════════════════════════════════════════════
   function CapitalSheet({ d, outlet, month }) {
-        const {
+    const {
     cashBal, bankBal, endStockVal, coaCapital,
     capitalByParty = {}, totalCapitalIn = 0, totalCapitalOut = 0,
-    personalDrawings: cashPersonalDrawings = 0, bankPersonalDrawings = 0, otherCashPayments = 0, ocpByCategory = {},
+   personalDrawings: cashPersonalDrawings = 0, bankPersonalDrawings = 0, cardPersonalDrawings = 0, otherCashPayments = 0, ocpByCategory = {},
   } = d;
-  const personalDrawings = cashPersonalDrawings + bankPersonalDrawings; // cash + bank
+  const personalDrawings = cashPersonalDrawings + bankPersonalDrawings + cardPersonalDrawings; // cash + bank + card
   // NOTE: sup6PctDiscBySup / supVatDiscBySup (UG & IDL Sales Commission)
   // are no longer used on the Capital Sheet — both commissions have been
   // removed from the Capital category per updated spec. They remain

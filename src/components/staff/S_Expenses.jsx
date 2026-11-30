@@ -207,12 +207,20 @@ export default function S_Expenses({ outlet, user, toast_ }) {
    
    const [ocpSaving, setOcpSaving] = useState(false);
    const [ocpMethod, setOcpMethod] = useState("Cash"); // "Cash" | "Bank" (Personal Drawing only)
-   const [ocpBankId, setOcpBankId] = useState("");
+      const [ocpBankId, setOcpBankId] = useState("");
    useEffect(() => {
      if (ocpMethod === "Bank" && !outletBanks.find(b => b.id === ocpBankId)) {
        setOcpBankId(outletBanks[0]?.id || "");
      }
    }, [ocpMethod, outletBanks]); // eslint-disable-line react-hooks/exhaustive-deps
+
+   const [ocpCardId, setOcpCardId] = useState("");
+   useEffect(() => {
+     const list = ocpMethod === "Viza Card" ? vizaCards : ocpMethod === "Amex Card" ? amexCards : [];
+     if (!list.find(c => c.id === ocpCardId)) {
+       setOcpCardId(list[0]?.id || "");
+     }
+   }, [ocpMethod, cardAccounts]); // eslint-disable-line react-hooks/exhaustive-deps
 
     async function submitOtherCashPayment() {
     if (ocpSaving) return; // prevents a double-click (or double-fire) from inserting twice
@@ -220,8 +228,11 @@ export default function S_Expenses({ outlet, user, toast_ }) {
        if (ocpType === "other_payment" && !ocpDesc.trim()) {
       toast_("Enter a description for this payment", "err"); return;
     }
-    if (ocpType === "drawing" && ocpMethod === "Bank" && !ocpBankId) {
+        if (ocpType === "drawing" && ocpMethod === "Bank" && !ocpBankId) {
       toast_("Select a bank account", "err"); return;
+    }
+    if (ocpType === "drawing" && (ocpMethod === "Viza Card" || ocpMethod === "Amex Card") && !ocpCardId) {
+      toast_("Select a card account", "err"); return;
     }
     setOcpSaving(true);
     try {
@@ -232,7 +243,7 @@ export default function S_Expenses({ outlet, user, toast_ }) {
 const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
   : ocpType === "other_cash" ? ocpPreset
   : ocpDesc.trim();
-      if (ocpType === "drawing" && ocpMethod === "Bank") {
+           if (ocpType === "drawing" && ocpMethod === "Bank") {
         // Bank Ledger money-out (credit = out, same as expense Bank method).
         // Description MUST start with "Personal Drawing" — Capital Sheet reads it.
         await addBankEntry(outlet, {
@@ -240,6 +251,15 @@ const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
           description: `Personal Drawing${ocpDesc ? " - " + ocpDesc : ""}`,
           checkNo: "",
           type: "out", debit: 0, credit: amt,
+        });
+      } else if (ocpType === "drawing" && (ocpMethod === "Viza Card" || ocpMethod === "Amex Card")) {
+        // Card Settlement Ledger, debit side (same pattern as card expenses).
+        // Description keeps the "Personal Drawing" prefix.
+        await addCardEntry(outlet, {
+          date: ocpDate, cardId: ocpCardId,
+          description: `Personal Drawing${ocpDesc ? " - " + ocpDesc : ""}`,
+          txnType: "drawing",
+          debit: amt, credit: 0,
         });
       } else {
         await addCashEntry(outlet, {
@@ -399,8 +419,8 @@ const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
             <div className="ff">
               <label>Date</label>
               <input type="date" value={ocpDate} onChange={e => setOcpDate(e.target.value)} />
-            </div>
-                      <div className="ff">
+             </div>
+             <div className="ff">
               <label>Type</label>
              <select value={ocpType} onChange={e => setOcpType(e.target.value)}>
             <option value="drawing">Personal Drawing</option>
@@ -412,13 +432,15 @@ const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
             {ocpType === "drawing" && (
               <div className="ff">
                 <label>Method</label>
-                <select value={ocpMethod} onChange={e => setOcpMethod(e.target.value)}>
+                  <select value={ocpMethod} onChange={e => setOcpMethod(e.target.value)}>
                   <option value="Cash">Cash</option>
                   <option value="Bank">Bank</option>
+                  <option value="Viza Card">Viza Card</option>
+                  <option value="Amex Card">Amex Card</option>
                 </select>
               </div>
             )}
-            {ocpType === "drawing" && ocpMethod === "Bank" && (
+                        {ocpType === "drawing" && ocpMethod === "Bank" && (
               <div className="ff">
                 <label>Bank Account *</label>
                 <select value={ocpBankId} onChange={e => setOcpBankId(e.target.value)}>
@@ -430,6 +452,17 @@ const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
               </div>
             )}
 
+            {ocpType === "drawing" && (ocpMethod === "Viza Card" || ocpMethod === "Amex Card") && (
+              <div className="ff">
+                <label>{ocpMethod} Account *</label>
+                <select value={ocpCardId} onChange={e => setOcpCardId(e.target.value)}>
+                  <option value="">Select card account…</option>
+                  {(ocpMethod === "Viza Card" ? vizaCards : amexCards).map(c => (
+                    <option key={c.id} value={c.id}>{c.bank} — {c.account_no || c.accountNo}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             {ocpType === "other_cash" && (
               <div className="ff">
                 <label>Category *</label>
@@ -453,11 +486,15 @@ const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
               </div>
             )}
           </div>
-          <div className="nbox nb-a" style={{ marginBottom: 10 }}>
-  {ocpType === "other_payment"
-    ? "⚠ Deducts from In Hand Cash only. NOT shown in the Capital Sheet."
-    : "⚠ Deducts from In Hand Cash and appears in the Capital Sheet (Drawings)."}
-</div>
+           <div className="nbox nb-a" style={{ marginBottom: 10 }}>
+           {ocpType === "other_payment"
+           ? "⚠ Deducts from In Hand Cash only. NOT shown in the Capital Sheet."
+           : ocpType === "drawing" && ocpMethod === "Bank"
+           ? "⚠ Deducts from the selected bank account and appears in the Capital Sheet."
+           : ocpType === "drawing" && (ocpMethod === "Viza Card" || ocpMethod === "Amex Card")
+           ? "⚠ Deducts from the selected card account's Settlement Ledger (Debit side)."
+           : "⚠ Deducts from In Hand Cash and appears in the Capital Sheet (Drawings)."}
+          </div>
            <button className="btn btng" onClick={submitOtherCashPayment} disabled={ocpSaving}>
           {I.check} {ocpSaving ? "Saving…" : "Save"}
           </button> 
