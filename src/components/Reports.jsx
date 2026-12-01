@@ -1847,7 +1847,8 @@ function computeStockExcessMonth({ sales, inv, ov, ledger, bfBal, from, to }) {
     monS: seCalc.short  + seSum("manual_short"),
     monX: seCalc.excess + seSum("manual_excess"),
     recS: seSum("short_recover"), recX: seSum("excess_recover"),
-         emS:  seSumSigned("empty_short"),   emX:  seSumSigned("empty_excess"),
+    emS:  seSumSigned("empty_short"),   emX:  seSumSigned("empty_excess"),
+    othS: seSumSigned("others_short"),  othX: seSumSigned("others_excess"),
   };
   // Last Month Excess Recover: direction "out" = deduct, "in" = add
   const lmRows = posSE
@@ -1855,7 +1856,12 @@ function computeStockExcessMonth({ sales, inv, ov, ledger, bfBal, from, to }) {
     .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const lmSigned = e => (e.direction === "out" ? -1 : 1) * (Number(e.amount) || 0);
   const lmS = lmRows.filter(e => e.category === "lastmonth_short").reduce((a, e) => a + lmSigned(e), 0);
-  const lmX = lmRows.filter(e => e.category === "lastmonth_excess").reduce((a, e) => a + lmSigned(e), 0);
+    const lmX = lmRows.filter(e => e.category === "lastmonth_excess").reduce((a, e) => a + lmSigned(e), 0);
+
+  // Others: one row per saved entry, with its description
+  const othRows = posSE
+    .filter(e => (e.category === "others_short" || e.category === "others_excess") && e.date >= seMS && e.date <= seME)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
   // Total Capital (before Partner Contribution/Drawings) = Owners' Capital
   // + Net Profit/Loss only. UG Sales Commission and Personal Drawings no
@@ -1968,16 +1974,22 @@ function computeStockExcessMonth({ sales, inv, ov, ledger, bfBal, from, to }) {
         <SEDRow label="B/F Balance"   s={seDet.bfS}  x={seDet.bfX} />
         <SEDRow label="For the Month" s={seDet.monS} x={seDet.monX} />
         <SEDRow label="Recover"       s={-seDet.recS} x={-seDet.recX} />
-       <SEDRow label="Empty"         s={seDet.emS}  x={seDet.emX} />
+        <SEDRow label="Empty"         s={seDet.emS}  x={seDet.emX} />
+        {othRows.map(e => (
+        <SEDRow key={e.id}
+            label={`Others${e.notes ? " - " + e.notes : ""}`}
+            s={e.category === "others_short"  ? lmSigned(e) : 0}
+            x={e.category === "others_excess" ? lmSigned(e) : 0} />
+        ))}
         {lmRows.map(e => (
           <SEDRow key={e.id}
             label={`Last Month Excess Recover${e.notes ? " - " + e.notes : ""}`}
             s={e.category === "lastmonth_short"  ? lmSigned(e) : 0}
             x={e.category === "lastmonth_excess" ? lmSigned(e) : 0} />
         ))}
-        <SEDRow label="Balance" total
-          s={seDet.bfS + seDet.monS - seDet.recS + seDet.emS + lmS}
-          x={seDet.bfX + seDet.monX - seDet.recX + seDet.emX + lmX} />
+         <SEDRow label="Balance" total
+          s={seDet.bfS + seDet.monS - seDet.recS + seDet.emS + seDet.othS + lmS}
+          x={seDet.bfX + seDet.monX - seDet.recX + seDet.emX + seDet.othX + lmX} />
       </>)}
        
       <tr>
@@ -4549,6 +4561,11 @@ const assetOthersCat = coaAssetCats.find(c => /^others$/i.test(c.label));
 const assetOthersEntries = assetOthersCat
   ? positionUpToMonthEnd.filter(r => r.category === assetOthersCat.key && r.category_group === "asset")
   : [];
+  // Staff Loan: one row per saved entry, in the order they were entered
+  const staffLoanCat = coaAssetCats.find(c => /staff\s*loan/i.test(c.label));
+  const staffLoanEntries = staffLoanCat
+    ? positionUpToMonthEnd.filter(r => r.category === staffLoanCat.key && r.category_group === "asset")
+    : [];
 
   const extraAssetsTotal   = assetRows.reduce((a, r) => a + r.balance, 0);
   const otherCreditsTotal  = otherCreditRows.reduce((a, r) => a + r.balance, 0);
@@ -4632,8 +4649,19 @@ const assetOthersEntries = assetOthersCat
 
   const mo = month ? new Date(month + "-01").toLocaleString("en-LK", { month: "long", year: "numeric" }) : "All Periods";
 
-    return (
-    <div>
+       return (
+    <div className="stk-root">
+      <style>{`
+        @media print {
+          .stk-root, .stk-root * {
+            background: #fff !important;
+            color: #000 !important;
+            box-shadow: none !important;
+            border-color: #999 !important;
+          }
+          .stk-root .no-print { display: none !important; }
+        }
+      `}</style>
       <div className="no-print" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 12 }}>
         <button className="btn btnd btnsm" onClick={() => window.print()}>{I.print} Print (Letter)</button>
         <button className="btn btnd btnsm" onClick={printA4}>{I.print} Print (A4)</button>
@@ -4707,7 +4735,21 @@ const assetOthersEntries = assetOthersCat
               {assetRows.length === 0 && (
                 <tr><td colSpan={3} style={{ ...td, textAlign: "center", color: "var(--mut)" }}>No Other Asset entries this period</td></tr>
               )}
-              {assetRows.map((r, i) => {
+                            {assetRows.map((r, i) => {
+                // Staff Loan: each saved entry on its own row
+                if (staffLoanCat && r.key === staffLoanCat.key && staffLoanEntries.length > 0) {
+                  return staffLoanEntries.map((entry, j) => (
+                    <tr key={`staff-loan-${entry.id || j}`}>
+                      <td style={td}>{j === 0 ? r.label : ""}</td>
+                      <td style={{ ...td, color: "var(--mut)", fontStyle: entry.notes ? "normal" : "italic" }}>
+                        {entry.notes || "—"}
+                      </td>
+                      <td style={{ ...td, textAlign: "right", fontFamily: "'JetBrains Mono',monospace" }}>
+                        {fmt(entry.direction === "in" ? Number(entry.amount) || 0 : -(Number(entry.amount) || 0))}
+                      </td>
+                    </tr>
+                  ));
+                }
                 // Asset "Others": show every saved entry as its own row —
                 // unchanged from the original logic, just relocated.
                 if (assetOthersCat && r.key === assetOthersCat.key && assetOthersEntries.length > 0) {
