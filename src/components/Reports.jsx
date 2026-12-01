@@ -881,13 +881,29 @@ const CARD_MARKER_TYPES = ["bf", "pending", "cd_manual", "different"];
 
 // FIX: this variable was used below and passed to setData() but never declared,
 // causing "ReferenceError: visaCardInterestLedger is not defined".
-const visaCardInterestLedger = (cardLedgerAll || [])
-  .filter(r => !CARD_MARKER_TYPES.includes(r.balance_type))
-  .reduce((a, r) => a + (Number(r.interest) || 0), 0);
+// Card bank names (Amex is identified by "AMEX" in the name; every other card is Visa)
+const { data: cardBankRows } = await supabase.from("bank_accounts")
+  .select("id,bank").eq("account_type", "card");
+const cardBankById = {};
+(cardBankRows || []).forEach(c => { cardBankById[c.id] = c.bank || ""; });
 
-// Card interest now comes ONLY from the Expenses window entries (5800–5899).
-// The Card Settlement auto-calculated interest is no longer added here.
-const visaCardInterestAdd = 0;
+// Card interest taken automatically from the Card Settlement ledger (this month)
+let cardIntVisa = 0, cardIntAmex = 0;
+(cardLedgerAll || []).forEach(r => {
+  if (CARD_MARKER_TYPES.includes(r.balance_type)) return;
+  const interest = Number(r.interest) || 0;
+  if (!(interest > 0)) return;
+  if (/amex/i.test(cardBankById[r.card_id] || "")) cardIntAmex += interest;
+  else cardIntVisa += interest;
+});
+const visaCardInterestLedger = cardIntVisa + cardIntAmex;
+const visaCardInterestAdd = visaCardInterestLedger;
+
+// Manually-entered card interest expenses (5800–5899). These are excluded from
+// the reports because the card settlement figure above replaces them.
+const manualCardIntExp = Object.values(expByAcc)
+  .filter(e => e.id >= "5800" && e.id <= "5899" && /card.*interest/i.test(e.name || ""))
+  .reduce((a, e) => a + e.total, 0);
 
       // ── Discounts & Empty ──
       const discBySup={}, emptyDiscBySup={}, empSoldByName={}, empRetByName={};
@@ -1334,7 +1350,7 @@ Object.keys(cosByItem).forEach(code => {
       // Only commit this response if no newer load() has started since —
      // otherwise an older, slower call would clobber a newer, faster one.
      if (requestId !== loadIdRef.current) return;
-         setData({ inv, coa, totalSalesAmt, totalReturns, netSalesAmt, openingStockVal, openingStockByCode, totalPurchase, totalPurchaseEmpty, purBySup, transInAmt, transOutAmt, endStockVal, endStockByCode, costOfSales, grossProfit, openingStockValIS, totalPurchaseIS, purMainBySupIS, endStockValIS, openingStockByCodeIS, openingStockOrderIS,endStockByCodeIS,endStockOrderIS, stockValBySupplierIS, discBySup, emptyDiscBySup, empSoldByName, empRetByName, totalDiscPayment, totalDiscEmpty, sup6PctDiscBySup, supVatDiscBySup, totalSup6PctDisc, totalSupVatDisc, sup8PctDiscBySup, totalSup8PctDisc, sup8VatDiscBySup,totalSup8VatDisc, totalLuxuryDisc, totalOtherInc, totalIncome, totalEmpSold, totalEmpRet, expByAcc, expSaleMkt, expAdmin, expFinance, expOther, expDetail, totalExp, netProfit, emptyStockVal, cashBal, bankBal, cashBF, bankBF, arBal, apInvoices, apPayments, apBal, totalCurrentAssets, totalCurrentLiab, totalAssets, ownerEquity, coaNonCurrentAssets, coaCurrentLiab, coaNonCurrentLiab, coaCapital, cashFlowIn, cashFlowOut, netCashFlow, bankDeposit, totalCardSettle, totalDailySaleCash, personalDrawings, bankPersonalDrawings, cardPersonalDrawings, otherCashPayments, otherPayments, ocpByCategory, cashLedger, bankLedger, salesByDay, expByDay, sales, purchases, expenses, returns, transfers, cosByItem, empDailyData, empItemMeta, empSupplierGroups, empOpeningByItem, capitalByParty, totalCapitalIn, totalCapitalOut, crateLedgerAll, cardLedgerAll, stockValBySupplier,  positionLedgerAll, emptyLoanRows, emptyLoanStockVal, emptyStockValLegacy, visaCardInterestAdd, visaCardInterestLedger, emptyDeductionIS, emptyPintsQtyIS, emptyNipsQtyIS, csProfitTotalIS, priceHistoryOtherInc });
+         setData({ inv, coa, totalSalesAmt, totalReturns, netSalesAmt, openingStockVal, openingStockByCode, totalPurchase, totalPurchaseEmpty, purBySup, transInAmt, transOutAmt, endStockVal, endStockByCode, costOfSales, grossProfit, openingStockValIS, totalPurchaseIS, purMainBySupIS, endStockValIS, openingStockByCodeIS, openingStockOrderIS,endStockByCodeIS,endStockOrderIS, stockValBySupplierIS, discBySup, emptyDiscBySup, empSoldByName, empRetByName, totalDiscPayment, totalDiscEmpty, sup6PctDiscBySup, supVatDiscBySup, totalSup6PctDisc, totalSupVatDisc, sup8PctDiscBySup, totalSup8PctDisc, sup8VatDiscBySup,totalSup8VatDisc, totalLuxuryDisc, totalOtherInc, totalIncome, totalEmpSold, totalEmpRet, expByAcc, expSaleMkt, expAdmin, expFinance, expOther, expDetail, totalExp, netProfit, emptyStockVal, cashBal, bankBal, cashBF, bankBF, arBal, apInvoices, apPayments, apBal, totalCurrentAssets, totalCurrentLiab, totalAssets, ownerEquity, coaNonCurrentAssets, coaCurrentLiab, coaNonCurrentLiab, coaCapital, cashFlowIn, cashFlowOut, netCashFlow, bankDeposit, totalCardSettle, totalDailySaleCash, personalDrawings, bankPersonalDrawings, cardPersonalDrawings, otherCashPayments, otherPayments, ocpByCategory, cashLedger, bankLedger, salesByDay, expByDay, sales, purchases, expenses, returns, transfers, cosByItem, empDailyData, empItemMeta, empSupplierGroups, empOpeningByItem, capitalByParty, totalCapitalIn, totalCapitalOut, crateLedgerAll, cardLedgerAll, stockValBySupplier,  positionLedgerAll, emptyLoanRows, emptyLoanStockVal,emptyStockValLegacy, visaCardInterestAdd, visaCardInterestLedger, cardIntVisa, cardIntAmex, manualCardIntExp, emptyDeductionIS, emptyPintsQtyIS, emptyNipsQtyIS, csProfitTotalIS, priceHistoryOtherInc });
     } catch (err) {
       console.error("Reports load error:", err);
     } finally {
@@ -1366,6 +1382,9 @@ Object.keys(cosByItem).forEach(code => {
         totalOtherInc,
         expDetail, expSaleMkt, expAdmin, expFinance, expOther, totalExp,
         visaCardInterestAdd = 0,
+        cardIntVisa = 0,
+        cardIntAmex = 0,
+        manualCardIntExp = 0,
         priceHistoryOtherInc = 0,
         emptyDeductionIS = 0,
         csProfitTotalIS = null,
@@ -1431,9 +1450,8 @@ Object.keys(cosByItem).forEach(code => {
   // Existing Other Income + Price History value + manual entries (each counted once)
   const totalOtherIncIS = totalOtherInc + priceHistoryOtherInc + manualNet;
   const totalIncome = grossProfit + totalOtherIncIS;
-  // Visa card interest is part of Finance Charge here (added once, not in d.totalExp)
-  const expFinanceIS = expFinance + visaCardInterestAdd;
-  const totalExpIS   = totalExp + visaCardInterestAdd;
+  const expFinanceIS = expFinance - manualCardIntExp + visaCardInterestAdd;
+  const totalExpIS   = totalExp - manualCardIntExp + visaCardInterestAdd;
   const netProfit     = totalIncome - totalExpIS;
 
   // Show More / Show Less — Cost of Sales item-level detail rows only.
@@ -1573,9 +1591,10 @@ Object.keys(cosByItem).forEach(code => {
       {expDetail("5650", "5799").map(e => <TR key={e.id} label={e.name} col2={e.total} indent={1} />)}
       <TR label="Total Administration" val={expAdmin} neg bold />
 
-      <SH>Finance Charge (5800–5899)</SH>
-          {expDetail("5800", "5899").map(e => <TR key={e.id} label={e.name} col2={e.total} indent={1} />)}
-      {visaCardInterestAdd > 0 && <TR label="Visa Card Interest" col2={visaCardInterestAdd} indent={1} />}
+        <SH>Finance Charge (5800–5899)</SH>
+       {expDetail("5800", "5899").filter(e => !/card.*interest/i.test(e.name || "")).map(e => <TR key={e.id} label={e.name} col2={e.total} indent={1} />)}
+      {cardIntVisa > 0 && <TR label="Visa Card Interest" col2={cardIntVisa} indent={1} />}
+      {cardIntAmex > 0 && <TR label="Amex Card Interest" col2={cardIntAmex} indent={1} />}
       <TR label="Total Finance Charge" val={expFinanceIS} neg bold />
 
       <SH>Other Expenses (5900–5999)</SH>
@@ -1758,7 +1777,7 @@ function computeStockExcessMonth({ sales, inv, ov, ledger, bfBal, from, to }) {
 
   const totalOtherIncIS = (d.totalOtherInc || 0) + (d.priceHistoryOtherInc || 0) + manualOtherNet;
   const totalIncomeIS = grossProfitIS + totalOtherIncIS;
-  const netProfit = totalIncomeIS - ((d.totalExp || 0) + (d.visaCardInterestAdd || 0));
+   const netProfit = totalIncomeIS - ((d.totalExp || 0) - (d.manualCardIntExp || 0) + (d.visaCardInterestAdd || 0));
 
     const [ownersCapital, setOwnersCapitalState] = useState(0);
   const [ocDateInput, setOcDateInput] = useState(today());
@@ -2548,7 +2567,7 @@ function ExpenseSummary({ d, outlet, month }) {
   // aren't tied to a paid_via (Cash/Bank/Visa Card/Amex Card/Pending), so
   // they only appear in the "All Payment Methods" view.
   const visaInterestRows = methodFilter === "All"
-  ? buildInterestRows(b => /vi[sz]a/i.test(b), visaInterestAcc, "Visa Card Interest")
+   ? buildInterestRows(b => !/amex/i.test(b), visaInterestAcc, "Visa Card Interest")
   : [];
 const amexInterestRows = methodFilter === "All"
   ? buildInterestRows(b => /amex/i.test(b), amexInterestAcc, "Amex Card Interest")
@@ -2565,9 +2584,7 @@ const cardInterestRows = [...visaInterestRows, ...amexInterestRows];
       .filter(r => !["bf","pending","cd_manual","different"].includes(r.balance_type) && Number(r.interest) > 0)
       .map(r => r.card_id)
       .filter(id => {
-        const acc = cardAccountsById[id];
-        const bank = (acc && acc.bank) || "";
-        return /vi[sz]a/i.test(bank) || /amex/i.test(bank);
+      return !!cardAccountsById[id];
       })
   );
     const unmatchedInterestRows = methodFilter === "All"
@@ -2610,13 +2627,16 @@ const cardInterestRows = [...visaInterestRows, ...amexInterestRows];
   });
   const regularRows = Object.values(rowsByAcc)
   .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-const rows = regularRows;   // card interest comes only from the Expenses window entries
+// Staff-entered card interest expenses are hidden; card interest comes from the Card Settlement ledger
+const rows = [
+  ...regularRows.filter(r => !(/card.*interest/i.test(r.name || "") && String(r.id) >= "5800" && String(r.id) <= "5899")),
+  ...cardInterestRows,
+  ...unmatchedInterestRows,
+];
 
 const days = Array.from({ length: 31 }, (_, i) => i + 1);
 const dayTotal = day => rows.reduce((a, r) => a + (r.byDay[day] || 0), 0);
-const filteredTotal = methodFilter === "All"
-  ? totalExp
-  : rows.reduce((a, r) => a + r.total, 0);
+const filteredTotal = rows.reduce((a, r) => a + r.total, 0);
 
     const rowMm = Math.min(8, 232 / (rows.length + 2)).toFixed(2);
 
