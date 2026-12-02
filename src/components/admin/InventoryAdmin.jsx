@@ -6,6 +6,7 @@ import { getInventoryMaster, saveInventoryMaster, addSupplier, saveOpeningStock,
 import { I } from "../../utils/icons";
 import { SEED_INVENTORY, SEED_EMPTY, SUPPLIERS_LIST, SUP_COLOR, ITEM_TYPES, OUTLETS, OUTLET_INV_SEEDS } from "../../data/seeds";
 import Modal from "../shared/Modal";
+import S_Inventory from "../staff/S_Inventory";
 
 const fmt = n => Number(n||0).toLocaleString("en-LK",{minimumFractionDigits:2,maximumFractionDigits:2});
 const today = () => new Date().toISOString().split("T")[0];
@@ -1416,7 +1417,7 @@ useEffect(() => {
   const [repairOutlet, setRepairOutlet] = useState(outletNames[0] || "");
   const [repairDate,   setRepairDate]   = useState(today());
   const [repairing,    setRepairing]    = useState(false);
-  const [csOutlet, setCsOutlet]= useState("ALL");
+  const [csOutlet, setCsOutlet]= useState(outletNames[0] || "");
   const [csSupFilter, setCsSupFilter] = useState("ALL");   // full supplier id, e.g. "2004-IDL"
   const [physStock,setPhysStock]= useState({});
   const [statusDb, setStatusDb]   = useState({ sales: {}, purchases: {}, transfers: {}, returns: {} });
@@ -2187,7 +2188,24 @@ async function saveSupplier() {
       )}
 
       {/* ══════════ TAB 5 — CURRENT STATUS ══════════ */}
-{invTab==="status" && (
+{invTab==="status" && csOutlet !== "ALL" && (
+  <>
+    <div className="ctrls no-print" style={{marginBottom:14,flexWrap:"wrap",gap:8}}>
+      <div className="ff" style={{marginBottom:0}}>
+        <label style={{fontSize:10,fontWeight:700,letterSpacing:".07em",textTransform:"uppercase",
+          color:"var(--mut)",display:"block",marginBottom:3}}>Outlet</label>
+               <select value={csOutlet} onChange={e=>setCsOutlet(e.target.value)}
+          style={{padding:"6px 10px",background:"var(--s2)",border:"1px solid var(--bdr)",
+            borderRadius:7,fontSize:12.5,color:"var(--txt)",outline:"none",minWidth:180}}>
+          {outletNames.map(o=><option key={o}>{o}</option>)}
+        </select>
+      </div>
+    </div>
+    <S_Inventory outlet={csOutlet} user={null} toast_={toast_} subTab="status" />
+  </>
+)}
+
+{invTab==="status" && csOutlet === "ALL" && (
   <>
     <style>{`
       @media print {
