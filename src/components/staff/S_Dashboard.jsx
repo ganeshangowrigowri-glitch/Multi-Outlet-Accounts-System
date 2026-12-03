@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { fmt } from "../../utils/helpers";
 import { supabase } from "../../supabase";
+import S_StockAlert from "./S_StockAlert";
 
 /* ───────────────────────── Theme ─────────────────────────
    Surfaces, borders and text come from the app's own CSS variables
@@ -317,7 +318,7 @@ export default function S_Dashboard({ outlet, user, onNavigate }) {
     }
 
     // Expense breakdown by category (top 6 + Other)
-        // Current month only; card interest (from card_ledger) counts as an expense, same as Reports
+      // Current month only; card interest (from card_ledger) counts as an expense, same as Reports
     const monthExp      = data.expenses.filter((e) => String(e.date).slice(0, 7) === monthKey);
     const monthInterest = sum(data.card.filter((c) => String(c.date).slice(0, 7) === monthKey), "interest");
     const monthTotal    = sum(monthExp, "amount") + monthInterest;
@@ -479,7 +480,9 @@ export default function S_Dashboard({ outlet, user, onNavigate }) {
             </div>
           </Card>
         </div>
-                 {/* ── Recent sales (chart) ── */}
+                 <S_StockAlert outlet={outlet} />
+
+        {/* ── Recent sales (chart) ── */}
         <div style={{ background: SURF, border: `1px solid ${BORD}`, borderRadius: 16, overflow: "hidden" }}>
           <div style={{ padding: "10px 16px 0", fontFamily: SERIF, fontSize: 14, fontWeight: 700, color: TXT }}>Recent Sales</div>
           <div style={{ padding: "2px 16px 8px", maxWidth: 760 }}>
