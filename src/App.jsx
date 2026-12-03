@@ -509,9 +509,11 @@ const balanceAsOfDaySheetDate = useMonthBF
       <button className={`btn btnsm ${cashTab==="ledger"?"btng":"btnd"}`} onClick={()=>setCashTab("ledger")}>In Hand Cash Ledger</button>
       <button className={`btn btnsm ${cashTab==="se"?"btng":"btnd"}`} onClick={()=>setCashTab("se")}>Stock/Excess</button>
     </div>
-    {cashTab==="se" ? (
+        <div style={{display: cashTab==="se" ? "block" : "none"}}>
       <StockExcessTab outlet={outlet} toast_={toast_} ledger={ledger} bfBal={bfBal} dedupedLedger={dedupedLedger} onCashChanged={() => getCashLedger(outlet).then(setL)}/>
-    ) : (<>
+    </div>
+    <div style={{display: cashTab==="se" ? "none" : "block"}}>
+    <></>
     <div className="sg3">
       <div className="sc"><div className="sl">Account</div><div className="sv">1001</div></div>
       <div className="sc"><div className="sl">Entries</div><div className="sv">{ledger.length}</div></div>
@@ -610,7 +612,7 @@ const balanceAsOfDaySheetDate = useMonthBF
         </div>
       </div>
     </div>
-  </>)}
+    </div>
   </>);
 }
 // ═══════════════════════════════════════════
@@ -1055,6 +1057,10 @@ function StaffPortal({ user, onLogout }) {
   const outlet = user.outlet;
   const [page,        setPage]        = useState("dash");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [seen, setSeen] = useState({ dash: true });
+  const keep = (id, el) => seen[id] && (
+    <div style={{display: page===id ? (id==="inv"?"flex":"block") : "none", flexDirection:"column", flex: id==="inv"?1:undefined, minHeight: id==="inv"?0:undefined}}>{el}</div>
+  );
   const [toast,       setToast]       = useState(null);
   const [invSubTab,   setInvSubTab]   = useState("daily");
   const [invDailyTab, setInvDailyTab] = useState("main");
@@ -1065,7 +1071,6 @@ function StaffPortal({ user, onLogout }) {
     { id:"dash",    label:"Dashboard",           icon:I.dash  },
     { id:"ar",      label:"Accounts Receivable",  icon:I.ar   },
     { id:"ap",      label:"Accounts Payable",     icon:I.ap   },
-    { id:"gl",      label:"General Ledger",       icon:I.gl   },
     { id:"inv",     label:"Stock / Inventory",    icon:I.pkg  },
     { id:"pur",     label:"Purchase",             icon:I.pur  },
     { id:"exp",     label:"Expenses",             icon:I.exp  },
@@ -1103,7 +1108,7 @@ function StaffPortal({ user, onLogout }) {
             <span className="sbglbl">Modules</span>
             {nav.map(n=>(
               <button key={n.id} className={`ni ${page===n.id?"act":""}`}
-                onClick={()=>{setPage(n.id);setSidebarOpen(false);}}>
+                onClick={()=>{setPage(n.id);setSeen(s=>s[n.id]?s:{...s,[n.id]:true});setSidebarOpen(false);}}>
                 {n.icon}{n.label}
               </button>
             ))}
@@ -1158,21 +1163,19 @@ function StaffPortal({ user, onLogout }) {
         </header>
 
         <div className="page page-content" style={{overflowY:page==="inv"?"hidden":"auto",overflowX:"hidden",padding:page==="inv"?"8px 12px 0":"16px 20px 24px",boxSizing:"border-box",...(page==="inv"?{display:"flex",flexDirection:"column",flex:1,minHeight:0}:{})}}>
-          {page==="dash" && <S_Dashboard outlet={outlet} user={user}/>}
-          {page==="ar"   && <S_AR outlet={outlet}/>}
-          {page==="ap"   && <S_AP outlet={outlet} user={user} toast_={toast_}/>}
-          {page==="gl"   && <S_GL outlet={outlet}/>}
-          {page==="inv"  && <S_Inventory outlet={outlet} user={user} toast_={toast_} subTab={invSubTab} setSubTab={setInvSubTab} dailyTab={invDailyTab} setDailyTab={setInvDailyTab}/>}
-          {page==="pur"  && <S_Purchase outlet={outlet} user={user} toast_={toast_}/>}
-          {page==="exp"  && <S_Expenses outlet={outlet} user={user} toast_={toast_}/>}
-          {page==="cash" && <S_Cash outlet={outlet} toast_={toast_}/>}
-          {page==="bank" && <S_Bank outlet={outlet} toast_={toast_}/>}
-          {page==="card" && <S_Card outlet={outlet} toast_={toast_}/>}
-          {page==="capital" && <S_Capital outlet={outlet} toast_={toast_}/>}
-          {page==="position" && <S_PositionTabs outlet={outlet} toast_={toast_}/>}
-          {page==="crates" && <S_Crates outlet={outlet} toast_={toast_}/>}
-          {page==="coa"  && <ChartOfAccounts user={user}/>}
-          {page==="reports" && <Reports user={user}/>}
+          {keep("dash",     <S_Dashboard outlet={outlet} user={user}/>)}
+          {keep("ar",       <S_AR outlet={outlet}/>)}
+          {keep("ap",       <S_AP outlet={outlet} user={user} toast_={toast_}/>)}
+          {keep("inv",      <S_Inventory outlet={outlet} user={user} toast_={toast_} subTab={invSubTab} setSubTab={setInvSubTab} dailyTab={invDailyTab} setDailyTab={setInvDailyTab}/>)}
+          {keep("pur",      <S_Purchase outlet={outlet} user={user} toast_={toast_}/>)}
+          {keep("exp",      <S_Expenses outlet={outlet} user={user} toast_={toast_}/>)}
+          {keep("cash",     <S_Cash outlet={outlet} toast_={toast_}/>)}
+          {keep("bank",     <S_Bank outlet={outlet} toast_={toast_}/>)}
+          {keep("card",     <S_Card outlet={outlet} toast_={toast_}/>)}
+          {keep("capital",  <S_Capital outlet={outlet} toast_={toast_}/>)}
+          {keep("position", <S_PositionTabs outlet={outlet} toast_={toast_}/>)}
+          {keep("coa",      <ChartOfAccounts user={user}/>)}
+          {keep("reports",  <Reports user={user}/>)}
         </div>
       </div>
 

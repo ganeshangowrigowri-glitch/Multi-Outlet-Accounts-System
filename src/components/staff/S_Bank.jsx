@@ -69,9 +69,9 @@ useEffect(() => {
       </div>
 
       
-      {tab === 0 && <PaymentHistory outlet={outlet} />}
-      {tab === 1 && <BankDepositForm outlet={outlet} outletBanks={outletBanks} toast_={toast_} />}
-      {tab === 2 && <BankLedgerView outlet={outlet} outletBanks={outletBanks} toast_={toast_} />}
+      <div style={{display: tab === 0 ? "block" : "none"}}><PaymentHistory outlet={outlet} /></div>
+      <div style={{display: tab === 1 ? "block" : "none"}}><BankDepositForm outlet={outlet} outletBanks={outletBanks} toast_={toast_} /></div>
+      <div style={{display: tab === 2 ? "block" : "none"}}><BankLedgerView outlet={outlet} outletBanks={outletBanks} toast_={toast_} /></div>
     </div>
   );
 }

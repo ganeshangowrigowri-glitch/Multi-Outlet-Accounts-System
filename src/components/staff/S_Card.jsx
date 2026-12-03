@@ -81,9 +81,9 @@ export default function S_Card({ outlet, toast_ }) {
         ))}
       </div>
 
-      {tab === 0 && <RecordCollection outlet={outlet} cardAccounts={cardAccounts} toast_={toast_} />}
-      {tab === 1 && <TransferToBank outlet={outlet} cardAccounts={cardAccounts} outletBanks={outletBanks} toast_={toast_} />}
-      {tab === 2 && <LedgerView outlet={outlet} cardAccounts={cardAccounts} toast_={toast_} />}
+      <div style={{display: tab === 0 ? "block" : "none"}}><RecordCollection outlet={outlet} cardAccounts={cardAccounts} toast_={toast_} /></div>
+      <div style={{display: tab === 1 ? "block" : "none"}}><TransferToBank outlet={outlet} cardAccounts={cardAccounts} outletBanks={outletBanks} toast_={toast_} /></div>
+      <div style={{display: tab === 2 ? "block" : "none"}}><LedgerView outlet={outlet} cardAccounts={cardAccounts} toast_={toast_} /></div>
     </div>
   );
 }

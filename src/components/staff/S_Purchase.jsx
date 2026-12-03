@@ -179,6 +179,16 @@ const inv = useMemo(
     }));
   }
 
+   // Switching Transfer In / Out starts a clean form for the other direction,
+  // so the lines, date and account from one direction never carry over.
+  function switchTrType(t) {
+    if (t === trType) return;
+    setTrType(t);
+    setTrLines([{ id: uid(), itemCode: "", itemName: "", type: "Q", qty: "", unitCost: "", stockValue: 0 }]);
+    setTrDate(today());
+    setTrAcc(arAccList[0]?.id || "");
+  }
+
   const subtotal   = lines.reduce((a, l) => a + (l.amount || 0), 0);
   const totalDisc  = lines.reduce((a, l) => a + (parseFloat(l.discount) || 0), 0);
   const damageVal  = Math.abs(parseFloat(damage) || 0) * (damageSign === "+" ? -1 : 1);
@@ -200,6 +210,7 @@ const inv = useMemo(
       await addGLEntry(outlet, { date, account_id: "1300", description: `Purchase ${supId} Inv:${invNo}`, debit: grandTotal, credit: 0, source: "purchase" });
       await addGLEntry(outlet, { date, account_id: "2000", description: `AP ${supId} Inv:${invNo}`,       debit: 0, credit: grandTotal, source: "purchase" });
 
+      window.dispatchEvent(new Event("txn-changed"));
       toast_("Purchase saved ✓");
       setLines([{ id: uid(), itemCode: "", itemName: "", type: "Q", qty: "", unitCost: "", discount: "", amount: 0 }]);
       setInvNo("");
@@ -237,6 +248,7 @@ const inv = useMemo(
       await addGLEntry(outlet, { date: trDate, account_id: "2100", description: `Transfer In from ${trAcc}`, debit: 0, credit: total, source: "transfer" });
     }
 
+    window.dispatchEvent(new Event("txn-changed"));
     toast_(`Transfer ${trType === "in" ? "In" : "Out"} saved ✓`);
     setTrLines([{ id: uid(), itemCode: "", itemName: "", type: "Q", qty: "", unitCost: "", stockValue: 0 }]);
     setTrAcc(arAccList[0]?.id || "");
@@ -252,6 +264,7 @@ const inv = useMemo(
     await addCashEntry(outlet, { date: retDate, description: "Return Goods", type: "out", debit: 0, credit: total });
     await addGLEntry(outlet,   { date: retDate, account_id: "4001", description: "Return Goods", debit: total, credit: 0, source: "return" });
 
+    window.dispatchEvent(new Event("txn-changed"));
     toast_("Return saved ✓");
     setRetLines([{ id: uid(), itemCode: "", itemName: "", type: "Q", qty: "", sellingPrice: "", stockValue: 0 }]);
   }
@@ -406,8 +419,8 @@ const inv = useMemo(
           <div style={{ padding: 14 }}>
 
             <div style={{ display: "flex", gap: 7, marginBottom: 12 }}>
-              <button className={`btn ${trType === "in"  ? "btng" : "btnd"}`} onClick={() => setTrType("in")}>← Transfer In</button>
-              <button className={`btn ${trType === "out" ? "btng" : "btnd"}`} onClick={() => setTrType("out")}>Transfer Out →</button>
+              <button className={`btn ${trType === "in"  ? "btng" : "btnd"}`} onClick={() => switchTrType("in")}>← Transfer In</button>
+              <button className={`btn ${trType === "out" ? "btng" : "btnd"}`} onClick={() => switchTrType("out")}>Transfer Out →</button>
             </div>
 
             <div className="fg">

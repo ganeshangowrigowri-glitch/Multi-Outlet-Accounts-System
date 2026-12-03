@@ -622,7 +622,7 @@ const salesStats = useMemo(() => {
           {page==="access"  && <AccessControl clerks={clerks} setClerks={setClerks} toast_={t_}/>}
           {page==="inv"     && <InventoryAdmin toast_={t_} isAdmin={true} adminOutlets={outlets}/>}
           {page==="coa"     && <ChartOfAccounts user={{...user,role:"admin"}}/>}
-          {page==="reports" && <Reports user={user}/>}
+          <div style={{display: page==="reports" ? "block" : "none"}}><Reports user={user}/></div>
           {page==="areaReport" && <AreaSalesPurchaseReport outlets={outlets} toast_={t_}/>}
           {page==="physicalStockArea" && <PhysicalStockAreaReport outlets={outlets} toast_={t_}/>}
           {page==="bank"    && <A_Bank outlets={outlets} toast_={t_}/>}

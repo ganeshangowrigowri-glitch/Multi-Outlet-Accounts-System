@@ -556,6 +556,14 @@ useEffect(() => {
   return () => window.removeEventListener("focus", onFocus);
 }, [refreshTxnData]);
 
+// Purchase → Transfer Goods saves send this signal, so Daily Sale
+// reloads transfers immediately instead of waiting for a page refresh.
+useEffect(() => {
+  const onTxnChanged = () => refreshTxnData();
+  window.addEventListener("txn-changed", onTxnChanged);
+  return () => window.removeEventListener("txn-changed", onTxnChanged);
+}, [refreshTxnData]);
+
   const mainTableRef = useRef(null);
   const empTableRef  = useRef(null);
   const csTableRef = useRef(null);
@@ -1776,12 +1784,13 @@ const pk = `${item.id}_${fromDate}_${toDate}`;
       `}</style>
 
       {/* ════════════════ DAILY SALE ════════════════ */}
-      {subTab === "daily" && (
-      <div style={{ display:"flex", flexDirection:"column", height:"100vh", overflow:"hidden" }}>
+       {(
+      <div style={{ display: subTab==="daily" ? "flex" : "none", flexDirection:"column", height:"100vh", overflow:"hidden" }}>
           {/* ── MAIN STOCK TAB ── */}
-          {dailyTab === "main" && (
-          <div style={{ display:"flex", flexDirection:"column", height:"100%", overflow:"hidden" }}>
-                          <CtrlBar
+          {(
+          <div style={{ display: dailyTab==="main" ? "flex" : "none", flexDirection:"column", height:"100%", overflow:"hidden" }}>
+            
+             <CtrlBar
              date={mainDate} setDate={async d => {
              if (!(await autoMain.flush())) { toast_("Could not save yet — date not changed. Click Save Daily Sale to retry."); return; }
              setMainDate(d);
@@ -1901,8 +1910,8 @@ const pk = `${item.id}_${fromDate}_${toDate}`;
           )}
 
           {/* ── EMPTY STOCK TAB ── */}
-           {dailyTab === "empty" && (
-           <div style={{ display:"flex", flexDirection:"column", height:"100%", overflow:"hidden" }}>
+           {(
+           <div style={{ display: dailyTab==="empty" ? "flex" : "none", flexDirection:"column", height:"100%", overflow:"hidden" }}>
              <CtrlBar
              date={empDate} setDate={async d => {
               if (!(await autoEmp.flush())) { toast_("Could not save yet — date not changed. Click Save Empty Sale to retry."); return; }
@@ -2025,20 +2034,21 @@ const pk = `${item.id}_${fromDate}_${toDate}`;
            )}
 
           {/* ── PLASTIC CRATE TAB (reuses existing Crate Ledger) ── */}
-          {dailyTab === "plastic" && (
-            <div style={{ flex:1, overflowY:"auto", minHeight:0 }}>
+           {(
+            <div style={{ flex:1, overflowY:"auto", minHeight:0, display: dailyTab==="plastic" ? "block" : "none" }}>
              <S_Crates outlet={outlet} toast_={toast_} />
             </div>
           )}
         </div>
       )}
 {/* ════════════════ CURRENT STATUS ════════════════ */}
-{subTab === "status" && (
-  <div className="cs-page" style={{ display:"flex", flexDirection:"column", height:"100vh", overflow:"hidden" }}>
+{(
+  <div className="cs-page" style={{ display: subTab==="status" ? "flex" : "none", flexDirection:"column", height:"100vh", overflow:"hidden" }}>
 
    <style>{`
   @media print {
   @page { size: legal landscape; margin: 5mm; }  /* ← Reduced from 8mm */
+  .cs-page[style*="display: none"] { display:none !important; }
   .no-print, button, select, input[type=date] { display:none !important; }
   body, html { background:#fff !important; color:#000 !important; font-size:5.5px !important; }  /* ← Reduced from 6.5px */
    .shell, .main, .page-content, .cs-page, .sinv-root {
@@ -2355,13 +2365,13 @@ const pk = `${item.id}_${fromDate}_${toDate}`;
   </div>
 )}
 {/* ════════════════ PRICE HISTORY (Tab 3) ════════════════ */}
-{subTab === "priceHistory" && (
+<div style={{ display: subTab==="priceHistory" ? "block" : "none" }}>
   <S_PriceHistory
     outlet={outlet}
     masterInv={masterInv}
     outletOverridesMain={outletOverridesMain}
   />
-)}
+</div>
  </div>
   );
 }
