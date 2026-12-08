@@ -549,7 +549,8 @@ export function loadEmptyFromStorage() {
 // ─────────────────────────────────────────────
 // OUTLET EMPTY INVENTORY PANEL
 // ─────────────────────────────────────────────
-function OutletEmptyPanel({ toast_, emptyInv: emptyInvProp }) {
+function OutletEmptyPanel({ toast_, emptyInv: emptyInvProp, adminOutlets }) {
+  const outletList = adminOutlets?.length ? adminOutlets : OUTLETS;
   const [emptyInv, setEmptyInv] = useState(() => emptyInvProp || loadEmptyFromStorage());
   useEffect(() => {
     if (emptyInvProp) setEmptyInv(emptyInvProp);
@@ -558,7 +559,11 @@ useEffect(() => {
   setEmptyInv(loadEmptyFromStorage());
 }, []); 
 
-  const [selOutlet, setSelOutlet] = useState(OUTLETS[0]);
+    const [selOutlet, setSelOutlet] = useState(outletList[0] || "");
+
+  useEffect(() => {
+    if (!outletList.includes(selOutlet)) setSelOutlet(outletList[0] || "");
+  }, [outletList, selOutlet]);
   const [supF,      setSupF]      = useState("ALL");
   const [search,    setSearch]    = useState("");
   const [editItem,  setEditItem]  = useState(null);
@@ -570,6 +575,7 @@ useEffect(() => {
 
 useEffect(() => {
   let cancelled = false;
+    if (!selOutlet) return;
   loadOutletOverridesFromDB(selOutlet, true).then(ov => { if (!cancelled) setOverridesState(ov); });
   return () => { cancelled = true; };
 }, [selOutlet]);
@@ -696,7 +702,7 @@ async function saveEdit() {
           <select value={selOutlet} onChange={e=>loadOutlet(e.target.value)}
             style={{padding:"7px 11px",background:"var(--s2)",border:"1px solid var(--bdr)",
               borderRadius:7,fontSize:12.5,color:"var(--txt)",outline:"none",width:"100%"}}>
-            {OUTLETS.map(o=><option key={o}>{o}</option>)}
+               {outletList.map(o=><option key={o}>{o}</option>)}
           </select>
         </div>
         <div style={{display:"flex",gap:6,paddingBottom:2,flexWrap:"wrap"}}>
@@ -2184,7 +2190,7 @@ async function saveSupplier() {
 
       {/* ══════════ TAB 4 — OUTLET EMPTY INVENTORY ══════════ */}
       {invTab==="outlet-empty" && (
-        <OutletEmptyPanel toast_={toast_} />
+       <OutletEmptyPanel toast_={toast_} adminOutlets={outletNames} />
       )}
 
       {/* ══════════ TAB 5 — CURRENT STATUS ══════════ */}
