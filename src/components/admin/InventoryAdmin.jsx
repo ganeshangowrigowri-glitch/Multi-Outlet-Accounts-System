@@ -52,7 +52,11 @@ export function resolveItemPrice(masterItem, ov, dateStr) {
   const sellingPrice = ovRows.length
     ? ovRows[ovRows.length - 1].sellingPrice
     : m.sellingPrice;
-  return { unitCost: m.unitCost, sellingPrice };
+  // Empty Purchase items may have their own outlet cost; all other items keep the master cost
+  const unitCost = (masterItem?.supplier === "EMPTY PURCHASE" && ovRows.length)
+    ? ovRows[ovRows.length - 1].unitCost
+    : m.unitCost;
+  return { unitCost, sellingPrice };
 }
 // Combines Supabase flags + price history into the SAME shape the rest of
 // this file (and S_Inventory.jsx) already expects:
@@ -556,7 +560,9 @@ function OutletEmptyPanel({ toast_, emptyInv: emptyInvProp, adminOutlets }) {
     if (emptyInvProp) setEmptyInv(emptyInvProp);
   }, [emptyInvProp]);
 useEffect(() => {
-  setEmptyInv(loadEmptyFromStorage());
+  getEmptyInventoryMaster().then(d => {
+    if (d && d.length > 0) { setEmptyInv(d); lss("inv_empty_v2", d); }
+  });
 }, []); 
 
     const [selOutlet, setSelOutlet] = useState(outletList[0] || "");
@@ -621,7 +627,9 @@ async function saveEdit() {
     const ovKey  = `${editItem.code}__${editItem.supplier}`;
     const prevOv = overrides[ovKey] || {};
     const pDate  = ef.priceDate || today();
-      const unitCost     = Number(editItem.unitCost) || 0;   // cost is never set per outlet
+        const unitCost = (editItem.supplier === "EMPTY PURCHASE" && ef.unitCost !== "" && ef.unitCost != null)
+      ? (Number(ef.unitCost) || 0)
+      : (Number(editItem.unitCost) || 0);   // only Empty Purchase can have an outlet cost
     const sellingPrice = Number(ef.sellingPrice) || 0;
 
     await upsertOutletPrice(selOutlet, ovKey, true, pDate, unitCost, sellingPrice);
@@ -781,7 +789,10 @@ async function saveEdit() {
                 const col          = getSupColor(item.supplier);
                 const outletCost   = hasOv ? ov.unitCost     : item.unitCost;
                 const outletPrice  = hasOv ? ov.sellingPrice : item.sellingPrice;
-                const priceChanged = hasOv && Number(ov.sellingPrice) !== Number(item.sellingPrice);
+                const priceChanged = hasOv && (
+                  Number(ov.sellingPrice) !== Number(item.sellingPrice) ||
+                  (item.supplier === "EMPTY PURCHASE" && Number(ov.unitCost) !== Number(item.unitCost))
+                );
                 return (
                   <tr key={item.id} style={isHidden?{opacity:.4}:{}}>
                   <td style={{color:"var(--mut2)",fontSize:11,fontFamily:"monospace"}}>{idx+1}</td>
@@ -853,9 +864,19 @@ async function saveEdit() {
             <span>Main price: <strong style={{color:"var(--txt)"}}>Rs.{fmt(editItem.sellingPrice)}</strong></span>
           </div>
                     <div className="fg">
-            <div className="ff">
-              <label>Unit Cost (main, all outlets)</label>
-              <div className="mono" style={{padding:"7px 0"}}>Rs.{fmt(editItem.unitCost)}</div>
+                        <div className="ff">
+              {editItem.supplier === "EMPTY PURCHASE" ? (
+                <>
+                  <label>Outlet Unit Cost (Rs.)</label>
+                  <input type="number" value={ef.unitCost}
+                    onChange={e=>setEf({...ef,unitCost:e.target.value})} placeholder="0.00"/>
+                </>
+              ) : (
+                <>
+                  <label>Unit Cost (main, all outlets)</label>
+                  <div className="mono" style={{padding:"7px 0"}}>Rs.{fmt(editItem.unitCost)}</div>
+                </>
+              )}
             </div>
             <div className="ff">
               <label>Outlet Selling Price (Rs.)</label>
@@ -1064,13 +1085,22 @@ async function savePrice() {
   const pDate        = pf.priceDate || today();
   const unitCost     = Number(pf.unitCost)     || 0;
   const sellingPrice = Number(pf.sellingPrice) || 0;
-  const prevHistory  = priceM.priceHistory || [];
+    const prevHistory  = priceM.priceHistory || [];
+  // no history yet → keep the old price for dates before this change
+  const seed = prevHistory.length === 0
+    ? [{ date: "2000-01-01", unitCost: priceM.unitCost, sellingPrice: priceM.sellingPrice }]
+    : [];
   const priceHistory = [
+    ...seed,
     ...prevHistory.filter(h => h.date !== pDate),
     { date: pDate, unitCost, sellingPrice },
   ].sort((a, b) => a.date.localeCompare(b.date));
+  const curRow = priceHistory.filter(h => h.date <= today()).pop();
   await saveEmpty(items.map(i => i.id === priceM.id
-    ? { ...i, unitCost, sellingPrice, priceHistory }
+    ? { ...i,
+        unitCost:     curRow ? curRow.unitCost     : unitCost,
+        sellingPrice: curRow ? curRow.sellingPrice : sellingPrice,
+        priceHistory }
     : i
   ));
   toast_("Prices updated ✓");
@@ -1396,14 +1426,6 @@ export default function InventoryAdmin({ toast_, isAdmin, adminOutlets }) {
 
 useEffect(() => {
   loadInvFromSupabase().then(data => setIR(data));
-
-  // Sync empty inventory to Supabase on admin load
-  const existingEmpty = loadEmptyFromStorage();
-  if (existingEmpty && existingEmpty.length > 0) {
-    saveEmptyInventoryMaster(existingEmpty).then(() => {
-      console.log("Empty inventory synced to Supabase ✓");
-    });
-  }
 }, []);
   const [empty,    setER] = useState(() => ls("inv_empty", SEED_EMPTY));
   const [invTab,   setInvTab]  = useState("main");

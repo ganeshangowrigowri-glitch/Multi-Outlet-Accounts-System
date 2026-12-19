@@ -4,7 +4,7 @@ import { fmt, oKey, today } from "../../utils/helpers";
 import { uid } from "../../utils/helpers";
 import { I } from "../../utils/icons";
 import { SEED_INVENTORY, SUPPLIERS_LIST, COA_DEF } from "../../data/seeds";
-import { loadEmptyFromStorage, resolveOutletPrice, loadOutletOverridesFromDB } from "../admin/InventoryAdmin";
+import { loadEmptyFromStorage, resolveOutletPrice, resolveItemPrice, loadOutletOverridesFromDB } from "../admin/InventoryAdmin";
 import { sortEmptyItems } from "./S_Inventory";
 import {
   addPurchase, addAPInvoice, addGLEntry,
@@ -33,7 +33,8 @@ export default function S_Purchase({ outlet, user, toast_ }) {
   // masterInv/overridesMap are the raw, date-independent inputs. `inv` (below)
   // is derived from them for whichever Purchase Date is currently selected.
   const [masterInv,      setMasterInv] = useState(SEED_INVENTORY);
-  const [overridesMap,   setOverridesMap] = useState({});
+    const [overridesMap,   setOverridesMap] = useState({});
+  const [emptyOverrides, setEmptyOverrides] = useState({});
   const [emptyInvState,  setEmptyInv] = useState([]);
   const [allCOA,         setCOA]     = useState(COA_DEF);
   const [suppliersReady, setReady]   = useState(false);
@@ -51,10 +52,12 @@ const SUP_ORDER = [
 ];
 
 const loadMasterAndOverrides = () => {
-  Promise.all([
+    Promise.all([
     getInventoryMaster(),
     loadOutletOverridesFromDB(outlet, false),
-  ]).then(([data, ovMap]) => {
+    loadOutletOverridesFromDB(outlet, true),
+  ]).then(([data, ovMap, emptyOvMap]) => {
+    setEmptyOverrides(emptyOvMap);
     if (data.length) {
       const sorted = [...data.filter(i => i.type !== "EMP")].sort((a, b) => {
         const oi = SUP_ORDER.indexOf(a.supplier);
@@ -142,10 +145,16 @@ const inv = useMemo(
           i.supplier === supId ||
           supId.endsWith(i.supplier) ||
           supId.includes(i.supplier) ||
-          i.supplier.includes(supId.replace(/^\d{4}-/, ""))
+                    i.supplier.includes(supId.replace(/^\d{4}-/, ""))
         )
       );
-        if (it) { u.itemName = it.name; u.unitCost = it.unitCost; }
+        if (it) {
+          u.itemName = it.name;
+          // Empty items: price effective on the selected purchase date; EMPTY PURCHASE uses the outlet's own cost if set
+          u.unitCost = it.type === "EMP"
+            ? resolveItemPrice(it, emptyOverrides[`${it.code}__${it.supplier}`], date).unitCost
+            : it.unitCost;
+        }
       }
       const g  = (parseFloat(u.qty) || 0) * (parseFloat(u.unitCost) || 0);
       u.amount = g - (parseFloat(u.discount) || 0);
