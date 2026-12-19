@@ -1127,14 +1127,20 @@ Object.keys(cosByItem).forEach(code => {
       // just grouped by description instead of summed into one total.
       // Sum of this map always equals otherCashPayments — no double count,
       // no new transaction, no change to how Other Cash Payment is saved.
-      const OCP_CATEGORY_LABELS = ["BB CASH", "BBB", "UBB", "DBB", "MR.KK LOAN", "UG DISCOUNT"];
-      const ocpByCategory = {};
-      cashLedgerTxns.forEach(r => {
-        if (r.balance_type !== "other_cash") return;
-        const desc = (r.description || "").trim().toUpperCase();
-        const label = OCP_CATEGORY_LABELS.find(l => l === desc) || "OTHER";
-        ocpByCategory[label] = (ocpByCategory[label] || 0) + (Number(r.credit) || 0);
-      });
+    const OCP_CATEGORY_LABELS = [
+  "BB CASH", "BBB", "UBB", "DBB", "MR.KK LOAN", "UG DISCOUNT",
+  "IDL DISCOUNT", "DCSL BEER DISCOUNT", "ROCKLAND DISCOUNT",
+];
+const ocpByCategory = {};
+cashLedgerTxns.forEach(r => {
+  if (r.balance_type !== "other_cash") return;
+  const rawDesc = (r.description || "").trim();
+  const upper = rawDesc.toUpperCase();
+  // Known categories are grouped. Anything else (e.g. "OTHER - Staff welfare")
+  // keeps its full description as its own line.
+  const label = OCP_CATEGORY_LABELS.find(l => l === upper) || rawDesc || "OTHER";
+  ocpByCategory[label] = (ocpByCategory[label] || 0) + (Number(r.credit) || 0);
+});
 
       const cashFlowIn=totalDailySaleCash+totalEmpSold;
       const cashFlowOut=totalExp+totalCardSettle+totalEmpRet+bankDeposit+totalReturns+personalDrawings+otherCashPayments+otherPayments;

@@ -188,7 +188,18 @@ export default function S_Expenses({ outlet, user, toast_ }) {
  
   // PAYEMENT sheet categories. "CUSTOM" reveals a free-text field so
   // staff can still type something not on the list.
-  const OCP_PRESETS = ["BB CASH", "BBB", "UBB", "DBB", "MR.KK LOAN", "UG DISCOUNT"];
+  const OCP_PRESETS = [
+  "BB CASH",
+  "BBB",
+  "UBB",
+  "DBB",
+  "MR.KK LOAN",
+  "UG DISCOUNT",
+  "IDL DISCOUNT",
+  "DCSL BEER DISCOUNT",
+  "ROCKLAND DISCOUNT",
+  "OTHER",
+];
 
   const [ocpDate, setOcpDate] = useState(today());
   const [ocpType, setOcpType] = useState("drawing"); // "drawing" | "other_cash"
@@ -231,6 +242,9 @@ export default function S_Expenses({ outlet, user, toast_ }) {
         if (ocpType === "drawing" && ocpMethod === "Bank" && !ocpBankId) {
       toast_("Select a bank account", "err"); return;
     }
+    if (ocpType === "other_cash" && ocpPreset === "OTHER" && !ocpDesc.trim()) {
+  toast_("Enter a description for this payment", "err"); return;
+}
     if (ocpType === "drawing" && (ocpMethod === "Viza Card" || ocpMethod === "Amex Card") && !ocpCardId) {
       toast_("Select a card account", "err"); return;
     }
@@ -240,8 +254,8 @@ export default function S_Expenses({ outlet, user, toast_ }) {
       const label = ocpType === "drawing" ? "Personal Drawing"
   : ocpType === "other_cash" ? ocpPreset
   : "Other Payment";
-const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
-  : ocpType === "other_cash" ? ocpPreset
+  const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
+  : ocpType === "other_cash" ? (ocpPreset === "OTHER" ? `OTHER - ${ocpDesc.trim()}` : ocpPreset)
   : ocpDesc.trim();
            if (ocpType === "drawing" && ocpMethod === "Bank") {
         // Bank Ledger money-out (credit = out, same as expense Bank method).
@@ -479,9 +493,9 @@ const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
             {/* Personal Drawing: free-text description as before.
                 Other Cash Payment: free-text only shown/required when
                 CUSTOM is selected in the Category dropdown above. */}
-          {(ocpType === "drawing" || ocpType === "other_payment") && (
-              <div className="ff full">
-                <label>Description{ocpType === "other_payment" ? " *" : ""}</label>
+              {(ocpType === "drawing" || ocpType === "other_payment" || (ocpType === "other_cash" && ocpPreset === "OTHER")) && (
+  <div className="ff full">
+    <label>Description{(ocpType === "other_payment" || (ocpType === "other_cash" && ocpPreset === "OTHER")) ? " *" : ""}</label>
                 <input placeholder="Details…" value={ocpDesc} onChange={e => setOcpDesc(e.target.value)} />
               </div>
             )}
