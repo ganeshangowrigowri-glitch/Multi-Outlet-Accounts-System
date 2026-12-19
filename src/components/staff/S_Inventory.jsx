@@ -1312,7 +1312,26 @@ await openingWriteLockRef.current;
   // this date — including stale ones from before the Quarts-only fix —
   // so resaving doesn't leave old incorrect entries sitting alongside
   // the new correct ones.
-  await deleteEmptyCashEntriesForDate(outlet, empDate);
+    await deleteEmptyCashEntriesForDate(outlet, empDate);
+
+  // Actual Purchase-window amount per empty item code for this date
+  // (qty × unit cost − discount, as saved in the Purchase window)
+  const purchaseAmtByCode = {};
+  dbPurchases
+    .filter(r => txnDate(r) === empDate)
+    .forEach(rec => {
+      const sid = rec.supplier_id || rec.supplier || "";
+      if (sid !== "EMPTY PURCHASE" && sid !== EMPTY_PURCHASE_SUP_ID) return;
+      (rec.items || []).forEach(l => {
+        const code = l.itemCode || l.code || "";
+        const qty  = parseFloat(l.qty) || 0;
+        if (!code || !qty) return;
+        const amt = (l.amount !== undefined && l.amount !== null && l.amount !== "")
+          ? (Number(l.amount) || 0)
+          : qty * (parseFloat(l.unitCost) || 0) - (parseFloat(l.discount) || 0);
+        purchaseAmtByCode[code] = (purchaseAmtByCode[code] || 0) + amt;
+      });
+    });
 
   for (const e of empRows) {
     const s       = parseFloat(e.sold)    || 0;
@@ -1324,7 +1343,8 @@ await openingWriteLockRef.current;
     const isQuart = (e.code || "").trim().endsWith(" Q");
     if (isQuart && s  > 0) await addCashEntry(outlet, { date: empDate, description: `Empty Sold: ${e.name} (${e.supplier})`, debit: s * rate, credit: 0 });
     if (isQuart && rr > 0) await addCashEntry(outlet, { date: empDate, description: `Empty Return: ${e.name} (${e.supplier})`, debit: 0, credit: rr * rate });
-    if (p > 0) await addCashEntry(outlet, { date: empDate, description: `Empty Purchase: ${e.name} (${e.supplier})`, debit: 0, credit: p * rate });
+        const purAmt = purchaseAmtByCode[e.code] !== undefined ? purchaseAmtByCode[e.code] : p * rate;
+    if (p > 0) await addCashEntry(outlet, { date: empDate, description: `Empty Purchase: ${e.name} (${e.supplier})`, debit: 0, credit: purAmt });
   }
 
 setJustSavedEmp(true);
