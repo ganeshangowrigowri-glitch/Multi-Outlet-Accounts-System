@@ -1745,3 +1745,23 @@ export async function upsertInventoryItem(item) {
     .upsert(row, { onConflict: "id" });
   if (error) { console.error("upsertInventoryItem:", error); throw error; }
 }
+export async function getCrateOpenings(outlet, crateType) {
+  const { data, error } = await supabase
+    .from("crate_opening")
+    .select("effective_date, qty")
+    .eq("outlet_id", outlet)
+    .eq("crate_type", crateType)
+    .order("effective_date");
+  if (error) throw error;
+  return data || [];
+}
+
+export async function saveCrateOpening(outlet, crateType, date, qty) {
+  const { error } = await supabase
+    .from("crate_opening")
+    .upsert(
+      { outlet_id: outlet, crate_type: crateType, effective_date: date, qty },
+      { onConflict: "outlet_id,crate_type,effective_date" }
+    );
+  if (error) throw error;
+}

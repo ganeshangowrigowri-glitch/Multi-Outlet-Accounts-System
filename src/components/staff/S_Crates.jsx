@@ -8,7 +8,7 @@
 import { useState, useEffect } from "react";
 import { fmt, today } from "../../utils/helpers";
 import { I } from "../../utils/icons";
-import { getCrateLedger, upsertCrateEntry, deleteCrateEntry, getCrateBF, setCrateBF } from "../../db";
+import { getCrateLedger, upsertCrateEntry, deleteCrateEntry, getCrateBF, getCrateOpenings, saveCrateOpening } from "../../db";
 
 const CRATE_TYPES = [
   { value: "plastic_wh",     label: "Plastic — W/H",    group: "Plastic Crates" },
@@ -38,7 +38,24 @@ export default function S_Crates({ outlet, toast_ }) {
     getCrateLedger(outlet).then(data => { setEntries(data || []); setLoading(false); });
   }
   useEffect(() => { reload(); }, [outlet]);
-  useEffect(() => { getCrateBF(outlet, crateType).then(v => { setBf(v); setBfInput(v); }); }, [outlet, crateType]);
+    useEffect(() => { getCrateBF(outlet, crateType).then(setBf); }, [outlet, crateType]);
+
+  const [bfDate, setBfDate] = useState(() => today().slice(0, 7) + "-01");
+  const [openings, setOpenings] = useState([]);
+
+  useEffect(() => {
+    let alive = true;
+    setOpenings([]);
+    getCrateOpenings(outlet, crateType)
+      .then(list => { if (alive) setOpenings(list); })
+      .catch(() => toast_?.("Could not load opening balances", "err"));
+    return () => { alive = false; };
+  }, [outlet, crateType]);
+
+  useEffect(() => {
+    const found = openings.find(o => o.effective_date === bfDate);
+    setBfInput(found ? found.qty : "");
+  }, [openings, bfDate]);
 
   const blank = { date: today(), purchase: "", received: "", returned: "", ex: "", issued: "", sold: "", short: "", notes: "" };
   const [form, setForm] = useState(blank);
@@ -71,24 +88,41 @@ export default function S_Crates({ outlet, toast_ }) {
     reload();
   }
 
-  async function saveBf() {
-    await setCrateBF(outlet, crateType, parseFloat(bfInput) || 0);
-    setBf(parseFloat(bfInput) || 0);
-    toast_?.("Opening balance saved ✓");
-    reload();
+   async function saveBf() {
+    if (!bfDate || bfInput === "") { toast_?.("Enter the effective date and balance", "err"); return; }
+    try {
+      await saveCrateOpening(outlet, crateType, bfDate, parseFloat(bfInput) || 0);
+      setOpenings(await getCrateOpenings(outlet, crateType));
+      toast_?.("Opening balance saved ✓");
+    } catch (err) {
+      toast_?.("Save failed: " + err.message, "err");
+    }
   }
 
   const typeRows = entries
     .filter(e => e.crate_type === crateType && e.balance_type !== "bf")
     .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
 
-  const before = from ? typeRows.filter(e => e.date < from) : [];
-    const bfAtFrom = bf + before.reduce((a, e) =>
-    a + Number(e.purchase||0) + Number(e.received||0) - Number(e.returned||0) + Number(e.ex||0) - Number(e.issued||0) - Number(e.sold||0) - Number(e.short||0), 0);
+    const deltaOf = e => Number(e.purchase||0) + Number(e.received||0) - Number(e.returned||0) + Number(e.ex||0) - Number(e.issued||0) - Number(e.sold||0) - Number(e.short||0);
+
+  // Used for dates before the first dated opening
+  const first = openings[0];
+  const baseBf = first && !typeRows.some(e => e.date < first.effective_date) ? Number(first.qty) : Number(bf);
+
+  // Start from the latest opening on or before the date, then add the entries after it
+  function balanceAt(date, includeDay) {
+    const o = [...openings].reverse().find(x => x.effective_date <= date);
+    return typeRows
+      .filter(e => (!o || e.date >= o.effective_date) && (includeDay ? e.date <= date : e.date < date))
+      .reduce((a, e) => a + deltaOf(e), o ? Number(o.qty) : baseBf);
+  }
+
+  const bfAtFrom = from ? balanceAt(from, false) : baseBf;
+  const closing = balanceAt(to || "9999-12-31", true);
 
   const period = typeRows.filter(e => (!from || e.date >= from) && (!to || e.date <= to));
 
-  let running = bfAtFrom;
+ 
   const totals = { purchase: 0, received: 0, returned: 0, ex: 0, issued: 0, sold: 0, short: 0 };
   period.forEach(e => { Object.keys(totals).forEach(k => totals[k] += Number(e[k] || 0)); });
 
@@ -125,6 +159,10 @@ export default function S_Crates({ outlet, toast_ }) {
                 </optgroup>
               ))}
             </select>
+          </div>
+           <div className="ff">
+            <label>Effective Date *</label>
+            <input type="date" value={bfDate} onChange={e => setBfDate(e.target.value)} />
           </div>
           <div className="ff">
             <label>Opening Balance (B/F)</label>
@@ -227,8 +265,8 @@ export default function S_Crates({ outlet, toast_ }) {
                 <tr><td colSpan={10} style={{ padding: 20, textAlign: "center", color: "var(--mut)" }}>No entries in this period</td></tr>
               )}
 
-              {period.map(e => {
-                              running += Number(e.purchase||0) + Number(e.received||0) - Number(e.returned||0) + Number(e.ex||0) - Number(e.issued||0) - Number(e.sold||0) - Number(e.short||0);
+                {period.map(e => {
+                const running = balanceAt(e.date, true);
                 return (
                   <tr key={e.id} style={{ borderBottom: "1px solid rgba(63,63,70,.15)" }}>
                     <td style={td}>{e.date}</td>
@@ -249,7 +287,7 @@ export default function S_Crates({ outlet, toast_ }) {
 
               <tr style={{ background: "var(--s2)" }}>
                 <td style={td} colSpan={8}><strong>Balance C/D</strong></td>
-                <td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{fmt(running)}</td>
+                <td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{fmt(closing)}</td>
                 <td style={td}></td>
               </tr>
               <tr style={{ background: "var(--s3)", borderTop: "2px solid var(--bdr2,var(--bdr))" }}>
