@@ -235,6 +235,25 @@ async function openEdit(item) {
       toast_("Reset failed — check console", "err");
     }
   }
+    const [busy, setBusy] = useState(false);
+
+  async function setHiddenFor(items, hidden) {
+    if (busy || !items.length) return;
+    setBusy(true);
+    try {
+      for (let i = 0; i < items.length; i += 10) {
+        await Promise.all(items.slice(i, i + 10).map(it =>
+          setOutletItemHidden(selOutlet, `${it.code}__${it.supplier}`, false, hidden)));
+      }
+      toast_(`${items.length} item(s) ${hidden ? "hidden" : "unhidden"} for ${selOutlet} ✓`);
+    } catch (err) {
+      console.error("setHiddenFor error:", err);
+      toast_("Not all items were updated — please try again", "err");
+    } finally {
+      setOverridesState(await loadOutletOverridesFromDB(selOutlet, false));
+      setBusy(false);
+    }
+  }
   async function saveEdit() {
   try {
     const ovKey  = `${editItem.code}__${editItem.supplier}`;
@@ -299,7 +318,7 @@ async function openEdit(item) {
         <div style={{minWidth:220}}>
           <label style={{fontSize:10,fontWeight:700,letterSpacing:".07em",textTransform:"uppercase",
             color:"var(--mut)",display:"block",marginBottom:4}}>Select Outlet</label>
-          <select value={selOutlet} onChange={e=>loadOutlet(e.target.value)}
+          <select value={selOutlet} disabled={busy} onChange={e=>loadOutlet(e.target.value)}
             style={{padding:"7px 11px",background:"var(--s2)",border:"1px solid var(--bdr)",
               borderRadius:7,fontSize:12.5,color:"var(--txt)",outline:"none",width:"100%"}}>
             {outletList.map(o=><option key={o}>{o}</option>)}
@@ -341,7 +360,21 @@ async function openEdit(item) {
           </button>
         ))}
       </div>
-
+            {supF !== "ALL" && (
+        <div style={{display:"flex",gap:6,marginBottom:10}}>
+          {[true, false].map(hide => (
+            <button key={String(hide)} className="btn btnd btnsm" disabled={busy}
+              onClick={() => {
+                const items = inv.filter(i => i.supplier === supF);
+                const name = supF.replace(/^\d{4}-/, "");
+                if (confirm(`${hide ? "Hide" : "Unhide"} all ${items.length} ${name} items for ${selOutlet}?`))
+                  setHiddenFor(items, hide);
+              }}>
+              {busy ? "Saving…" : hide ? "Hide whole supplier" : "Unhide whole supplier"}
+            </button>
+          ))}
+        </div>
+      )} 
       {/* Search */}
       <div className="ctrls" style={{marginBottom:10}}>
         <div className="sbox">{I.search}
@@ -381,8 +414,8 @@ async function openEdit(item) {
                 const isHidden    = ov?.hidden;
                 const col         = allSupColors[item.supplier] || "#94a3b8";
                 const outletCost  = item.unitCost;
-                const outletPrice = hasOv ? ov.sellingPrice : item.sellingPrice;
-                const priceChanged = hasOv && Number(ov.sellingPrice) !== Number(item.sellingPrice);
+                const outletPrice = ov?.sellingPrice ?? item.sellingPrice;
+                const priceChanged = Number(outletPrice) !== Number(item.sellingPrice);
                 return (
                   <tr key={`${item.id}__${item.supplier}`} style={isHidden?{opacity:.4}:{}}>
                     <td style={{color:"var(--mut2)",fontSize:11,fontFamily:"monospace"}}>{idx+1}</td>
@@ -419,6 +452,10 @@ async function openEdit(item) {
                     </td>
                     <td>
                       <div style={{display:"flex",gap:3}}>
+                         <button className="btn btnd btnsm" disabled={busy}
+                          onClick={()=>setHiddenFor([item], !isHidden)}>
+                          {isHidden ? "Unhide" : "Hide"}
+                        </button>
                         <button className="btngh" title="Edit outlet price" onClick={()=>openEdit(item)}>
                           {I.edit}
                         </button>
