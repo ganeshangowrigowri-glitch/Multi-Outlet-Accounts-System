@@ -4,9 +4,6 @@ import { fmt, today, monthOf } from "../../utils/helpers";
 import { I } from "../../utils/icons";
 import {
   addCashEntry, addBankEntry, addCardEntry, addGLEntry,
-  getCashPettyCash, setCashPettyCash, getCashCoins, setCashCoins,
-  getCashPending, getCashPendingDate, setCashPending,
-  getCashDifferent, setCashDifferent,
 } from "../../db";
 import { supabase } from "../../supabase";
 
@@ -27,6 +24,9 @@ export default function S_Expenses({ outlet, user, toast_ }) {
   const [payMethod, setPayMethod] = useState("Cash");
   const [chequeNo,  setChequeNo]  = useState("");
   const [records, setRec] = useState([]);
+   const [deletingId, setDeletingId] = useState(null);
+    const [tab, setTab] = useState("expense");
+  const [catSearch, setCatSearch] = useState("");
   useEffect(() => {
   supabase.from("expenses")
     .select("*")
@@ -93,6 +93,16 @@ export default function S_Expenses({ outlet, user, toast_ }) {
     }
   }, [payMethod, cardAccounts]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // Category search: filters the dropdown only
+  const matchCats = text => expAccs.filter(a => `${a.id} ${a.name}`.toLowerCase().includes(text.trim().toLowerCase()));
+  const catMatches = matchCats(catSearch);
+  function searchCategory(text) {
+    setCatSearch(text);
+    const found = matchCats(text);
+    // keep the saved category the same as the one shown in the dropdown
+    if (found.length && !found.some(a => a.id === accId)) setAccId(found[0].id);
+  }
+
   async function submit() {
   if (!amount || parseFloat(amount) <= 0) { toast_("Enter valid amount", "err"); return; }
   if (payMethod === "Bank" && !bankId) { toast_("Select a bank account", "err"); return; }
@@ -101,7 +111,9 @@ export default function S_Expenses({ outlet, user, toast_ }) {
 
   const amt = parseFloat(amount);
   const acc = accounts.find(a => a.id === accId);
-  const baseRec = {
+    const ref = `EXP-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const baseRec = {
+    ref,
     date, account_id: accId,
     description: desc, amount: amt, paid_via: payMethod,
     outlet_id: outlet
@@ -137,14 +149,14 @@ export default function S_Expenses({ outlet, user, toast_ }) {
   if (payMethod === "Cash") {
     // Unchanged — In Hand Cash Ledger, Cash Out (credit) side.
     await addCashEntry(outlet, {
-      date, description: payeeDesc,
+        date, ref, description: payeeDesc,
       type: "out", debit: 0, credit: amt,
     });
   } else if (payMethod === "Bank") {
     // Selected Bank Account only — Bank Ledger, Debit/money-out side.
     // Stored convention (see S_Bank.jsx BankLedgerView): credit = money out.
     await addBankEntry(outlet, {
-      date, bankId,
+      date, ref, bankId,
       description: payeeDesc,
       checkNo: chequeNo,
       type: "out", debit: 0, credit: amt,
@@ -154,7 +166,7 @@ export default function S_Expenses({ outlet, user, toast_ }) {
     // Debit side (same pattern as the Card → Bank transfer in S_Card.jsx,
     // which also reduces a card account's balance via debit).
     await addCardEntry(outlet, {
-      date, cardId,
+      date, ref, cardId,
       description: payeeDesc,
       txnType: "expense",
       debit: amt, credit: 0,
@@ -163,7 +175,7 @@ export default function S_Expenses({ outlet, user, toast_ }) {
 
   // GL entry — unchanged, independent of payment method.
   await addGLEntry(outlet, {
-    date, account_id: accId,
+        date, ref, account_id: accId,
     description: acc?.name || accId,
     debit: amt, credit: 0, source: "expense",
   });
@@ -172,17 +184,30 @@ export default function S_Expenses({ outlet, user, toast_ }) {
   setDesc(""); setAmount(""); setChequeNo("");
 }
 
-  const mo     = today().slice(0, 7);
-  const mTotal = records.filter(r => monthOf(r.date) === mo).reduce((a, r) => a + r.amount, 0);
-  const byCat  = records
-    .filter(r => monthOf(r.date) === mo)
-    .reduce((a, r) => {
-      const name = accounts.find(acc => acc.id === r.account_id)?.name || r.account_id;
-      a[name] = (a[name] || 0) + r.amount;
-      return a;
-    }, {});
-
-    const selectedBank = outletBanks.find(b => b.id === bankId);
+  async function deleteExpense(r) {
+    // Safety: never delete by an empty ref
+    if (deletingId || !r.ref?.startsWith("EXP-")) return;
+    if (!window.confirm(`Delete this expense?\n${r.date} - Rs.${fmt(r.amount)} (${r.paid_via})`)) return;
+    setDeletingId(r.id);
+    try {
+      // Ledgers first, so a failed delete stays visible and can be retried
+      for (const table of ["cash_ledger", "bank_ledger", "card_ledger", "general_ledger"]) {
+        const { error } = await supabase.from(table).delete().eq("outlet_id", outlet).eq("ref", r.ref);
+        const { data: left, error: checkErr } = await supabase.from(table).select("id").eq("outlet_id", outlet).eq("ref", r.ref);
+        if (error || checkErr || left.length) { toast_("Delete failed. Try again or contact Admin.", "err"); return; }
+      }
+      const { data, error } = await supabase.from("expenses").delete().eq("outlet_id", outlet).eq("ref", r.ref).select("id");
+      if (error || !data?.length) { toast_("Delete failed. Try again or contact Admin.", "err"); return; }
+      setRec(prev => prev.filter(x => x.ref !== r.ref));
+      toast_("Expense deleted ✓");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+    const [sumMonth, setSumMonth] = useState(today().slice(0, 7));
+  const monthRecords = records.filter(r => monthOf(r.date) === sumMonth);
+  const mTotal = monthRecords.reduce((a, r) => a + r.amount, 0);
+  const selectedBank = outletBanks.find(b => b.id === bankId);
   const selectedCard = cardAccounts.find(c => c.id === cardId);
 
  
@@ -207,13 +232,24 @@ export default function S_Expenses({ outlet, user, toast_ }) {
   const [ocpDesc, setOcpDesc] = useState("");
   const [ocpAmt,  setOcpAmt]  = useState("");
   const [ocpRecords, setOcpRecords] = useState([]);
-  useEffect(() => {
-    supabase.from("cash_ledger")
-      .select("*").eq("outlet_id", outlet)
-      .in("balance_type", ["drawing", "other_cash", "other_payment"])
-      .order("date", { ascending: false })
-      .then(({ data }) => setOcpRecords(data || []));
+  const [ocpViewMonth, setOcpViewMonth] = useState(today().slice(0, 7));
+  const ocpMonthRecords = ocpRecords.filter(r => monthOf(r.date) === ocpViewMonth);
+  const ocpTotal = ocpMonthRecords.reduce((a, r) => a + Number(r.credit), 0);
+    useEffect(() => {
+    Promise.all([
+      supabase.from("cash_ledger").select("*").eq("outlet_id", outlet)
+        .in("balance_type", ["drawing", "other_cash", "other_payment"]),
+      supabase.from("bank_ledger").select("*").eq("outlet_id", outlet).like("ref", "OCP-%"),
+      supabase.from("card_ledger").select("*").eq("outlet_id", outlet).like("ref", "OCP-%"),
+    ]).then(([cash, bank, card]) => {
+      setOcpRecords([
+        ...(cash.data || []).map(r => ({ ...r, table: "cash_ledger" })),
+        ...(bank.data || []).map(r => ({ ...r, table: "bank_ledger", balance_type: "drawing" })),
+        ...(card.data || []).map(r => ({ ...r, table: "card_ledger", balance_type: "drawing", credit: r.debit })),
+      ].sort((a, b) => String(b.date).localeCompare(String(a.date))));
+    });
   }, [outlet]);
+  
 
    
    const [ocpSaving, setOcpSaving] = useState(false);
@@ -232,90 +268,84 @@ export default function S_Expenses({ outlet, user, toast_ }) {
        setOcpCardId(list[0]?.id || "");
      }
    }, [ocpMethod, cardAccounts]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    async function submitOtherCashPayment() {
-    if (ocpSaving) return; // prevents a double-click (or double-fire) from inserting twice
+      async function deleteOtherPayment(r) {
+    if (deletingId || !r.ref?.startsWith("OCP-")) return;
+    if (!window.confirm(`Delete this payment?\n${r.date} - Rs.${fmt(r.credit)} (${r.description})`)) return;
+    setDeletingId(r.ref);
+    try {
+      const { data, error } = await supabase.from(r.table).delete()
+        .eq("outlet_id", outlet).eq("ref", r.ref).select("id");
+      if (error || !data?.length) { toast_("Delete failed. Try again or contact Admin.", "err"); return; }
+      setOcpRecords(prev => prev.filter(x => x.ref !== r.ref));
+      toast_("Payment deleted ✓");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+      async function submitOtherCashPayment() {
+    if (ocpSaving) return;
     if (!ocpAmt || parseFloat(ocpAmt) <= 0) { toast_("Enter valid amount", "err"); return; }
-       if (ocpType === "other_payment" && !ocpDesc.trim()) {
+    if (ocpType === "other_payment" && !ocpDesc.trim()) {
       toast_("Enter a description for this payment", "err"); return;
     }
-        if (ocpType === "drawing" && ocpMethod === "Bank" && !ocpBankId) {
+    if (ocpType === "drawing" && ocpMethod === "Bank" && !ocpBankId) {
       toast_("Select a bank account", "err"); return;
     }
     if (ocpType === "other_cash" && ocpPreset === "OTHER" && !ocpDesc.trim()) {
-  toast_("Enter a description for this payment", "err"); return;
-}
+      toast_("Enter a description for this payment", "err"); return;
+    }
     if (ocpType === "drawing" && (ocpMethod === "Viza Card" || ocpMethod === "Amex Card") && !ocpCardId) {
       toast_("Select a card account", "err"); return;
     }
     setOcpSaving(true);
     try {
       const amt = parseFloat(ocpAmt);
+      const ref = `OCP-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const label = ocpType === "drawing" ? "Personal Drawing"
-  : ocpType === "other_cash" ? ocpPreset
-  : "Other Payment";
-  const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
-  : ocpType === "other_cash" ? (ocpPreset === "OTHER" ? `OTHER - ${ocpDesc.trim()}` : ocpPreset)
-  : ocpDesc.trim();
-           if (ocpType === "drawing" && ocpMethod === "Bank") {
-        // Bank Ledger money-out (credit = out, same as expense Bank method).
-        // Description MUST start with "Personal Drawing" — Capital Sheet reads it.
+        : ocpType === "other_cash" ? ocpPreset
+        : "Other Payment";
+      const finalDesc = ocpType === "drawing" ? (ocpDesc || label)
+        : ocpType === "other_cash" ? (ocpPreset === "OTHER" ? `OTHER - ${ocpDesc.trim()}` : ocpPreset)
+        : ocpDesc.trim();
+      const drawingDesc = `Personal Drawing${ocpDesc ? " - " + ocpDesc : ""}`;
+      let table = "cash_ledger";
+      if (ocpType === "drawing" && ocpMethod === "Bank") {
+        table = "bank_ledger";
         await addBankEntry(outlet, {
-          date: ocpDate, bankId: ocpBankId,
-          description: `Personal Drawing${ocpDesc ? " - " + ocpDesc : ""}`,
-          checkNo: "",
-          type: "out", debit: 0, credit: amt,
+          date: ocpDate, ref, bankId: ocpBankId, description: drawingDesc,
+          checkNo: "", type: "out", debit: 0, credit: amt,
         });
       } else if (ocpType === "drawing" && (ocpMethod === "Viza Card" || ocpMethod === "Amex Card")) {
-        // Card Settlement Ledger, debit side (same pattern as card expenses).
-        // Description keeps the "Personal Drawing" prefix.
+        table = "card_ledger";
         await addCardEntry(outlet, {
-          date: ocpDate, cardId: ocpCardId,
-          description: `Personal Drawing${ocpDesc ? " - " + ocpDesc : ""}`,
-          txnType: "drawing",
-          debit: amt, credit: 0,
+          date: ocpDate, ref, cardId: ocpCardId, description: drawingDesc,
+          txnType: "drawing", debit: amt, credit: 0,
         });
       } else {
         await addCashEntry(outlet, {
-          date: ocpDate, description: finalDesc,
+          date: ocpDate, ref, description: finalDesc,
           type: ocpType, debit: 0, credit: amt,
         });
-        setOcpRecords(prev => [{ date: ocpDate, description: finalDesc, credit: amt, balance_type: ocpType, id: `tmp_${Date.now()}` }, ...prev]);
       }
+      setOcpRecords(prev => [{
+        id: ref, ref, table, date: ocpDate, credit: amt, balance_type: ocpType,
+        description: table === "cash_ledger" ? finalDesc : drawingDesc,
+      }, ...prev]);
       toast_(`${label} saved ✓`);
       setOcpDesc(""); setOcpAmt("");
     } finally {
       setOcpSaving(false);
     }
   }
-  // ── Cash Balance Detail reconciliation (Petty Cash / Coins / Total
-  // Pending / Different) — month-scoped, mirrors S_Bank.jsx's reconciliation
-  // pattern but for the single In Hand Cash ledger.
-  const cbMonth = today().slice(0, 7);
-  const [pettyCash, setPettyCashVal] = useState(0);
-  const [coins,     setCoinsVal]     = useState(0);
-  const [pendAmt,   setPendAmtVal]   = useState(0);
-  const [pendDate,  setPendDateVal]  = useState(today());
-  const [diffAmt,   setDiffAmtVal]   = useState(0);
-  const [diffSign,  setDiffSignVal]  = useState("+");
-  useEffect(() => {
-    getCashPettyCash(outlet, cbMonth).then(setPettyCashVal);
-    getCashCoins(outlet, cbMonth).then(setCoinsVal);
-    getCashPending(outlet, cbMonth).then(v => setPendAmtVal(v || 0));
-    getCashPendingDate(outlet, cbMonth).then(d => setPendDateVal(d || today()));
-    getCashDifferent(outlet, cbMonth).then(({ amount, sign }) => { setDiffAmtVal(amount); setDiffSignVal(sign); });
-  }, [outlet, cbMonth]);
-
-  async function saveCashDetail() {
-    await setCashPettyCash(outlet, parseFloat(pettyCash) || 0, cbMonth);
-    await setCashCoins(outlet, parseFloat(coins) || 0, cbMonth);
-    await setCashPending(outlet, parseFloat(pendAmt) || 0, pendDate, cbMonth);
-    await setCashDifferent(outlet, parseFloat(diffAmt) || 0, diffSign, cbMonth);
-    toast_("Cash Balance Detail saved ✓");
-  }
-
+  
   return (
     <>
+        <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+        <button className={tab === "expense" ? "btn btng" : "btn"} onClick={() => setTab("expense")}>Record Expense</button>
+        <button className={tab === "other" ? "btn btng" : "btn"} onClick={() => setTab("other")}>Other Cash Payments</button>
+      </div>
+
+      {tab === "expense" && (<>
       {/* ── Record Expense ── */}
       <div className="card">
         <div className="chd"><h3>Record Expense</h3></div>
@@ -328,9 +358,11 @@ export default function S_Expenses({ outlet, user, toast_ }) {
             </div>
             <div className="ff">
               <label>Account / Category</label>
+              <input placeholder="Search category…" value={catSearch} onChange={e => searchCategory(e.target.value)} />
               <select value={accId} onChange={e => setAccId(e.target.value)}>
-                {expAccs.map(a => <option key={a.id} value={a.id}>{a.id} — {a.name}</option>)}
+                {(catMatches.length ? catMatches : expAccs.filter(a => a.id === accId)).map(a => <option key={a.id} value={a.id}>{a.id} — {a.name}</option>)}
               </select>
+              {catSearch && !catMatches.length && <small>No matching category.</small>}
             </div>
             <div className="ff">
               <label>Amount (Rs.) *</label>
@@ -406,26 +438,47 @@ export default function S_Expenses({ outlet, user, toast_ }) {
         </div>
       </div>
 
-      {/* ── This Month Summary ── */}
-      {Object.keys(byCat).length > 0 && (
+
+
+        {/* ── Monthly Summary ── */}
+      {records.length > 0 && (
         <div className="card">
           <div className="chd">
-            <h3>This Month Summary</h3>
+            <h3>Monthly Summary</h3>
             <p>Total: Rs.{fmt(mTotal)}</p>
           </div>
           <div style={{ padding: 14 }}>
-            {Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([cat, amt]) => (
-              <div key={cat} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--bdr)" }}>
-                <span style={{ fontSize: 12.5 }}>{cat}</span>
-                <span className="mono bold cr">Rs.{fmt(amt)}</span>
-              </div>
-            ))}
+            <div className="ff" style={{ maxWidth: 220, marginBottom: 10 }}>
+              <label>Month</label>
+             <input type="month" value={sumMonth} onChange={e => setSumMonth(e.target.value)} />
+            </div>
           </div>
+          <table className="tbl">
+            <thead><tr><th>Date</th><th>Category</th><th>Method</th><th>Description</th><th className="rt">Amount</th><th></th></tr></thead>
+            <tbody>
+              {monthRecords.length === 0 && <tr><td colSpan={6}><div className="empty">No entries for this month.</div></td></tr>}
+              {monthRecords.map(r => (
+                <tr key={r.id}>
+                  <td className="mono">{r.date}</td>
+                  <td>{accounts.find(a => a.id === r.account_id)?.name || r.account_id}</td>
+                  <td>{r.paid_via}</td>
+                  <td>{r.description || "—"}</td>
+                  <td className="rt mono cr bold">Rs.{fmt(r.amount)}</td>
+                  <td>
+                    {r.ref?.startsWith("EXP-") && (
+                      <button className="btn btnsm" title="Delete" disabled={!!deletingId} onClick={() => deleteExpense(r)}>🗑</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
+      </>)}
 
- 
   {/* ── Other Cash Payments / Personal Drawings ── */}
+      {tab === "other" && (
       <div className="card">
         <div className="chd"><h3>Other Cash Payments</h3></div>
         <div style={{ padding: 14 }}>
@@ -510,16 +563,21 @@ export default function S_Expenses({ outlet, user, toast_ }) {
            : "⚠ Deducts from In Hand Cash and appears in the Capital Sheet (Drawings)."}
           </div>
            <button className="btn btng" onClick={submitOtherCashPayment} disabled={ocpSaving}>
-          {I.check} {ocpSaving ? "Saving…" : "Save"}
+                    {I.check} {ocpSaving ? "Saving…" : "Save"}
           </button> 
+          <div className="ff" style={{ maxWidth: 220, marginTop: 14 }}>
+            <label>Month</label>
+            <input type="month" value={ocpViewMonth} onChange={e => setOcpViewMonth(e.target.value)} />
+          </div>
+          <p style={{ marginTop: 8 }}>Total: Rs.{fmt(ocpTotal)}</p>
         </div>
-        <table className="tbl">
-          <thead><tr><th>Date</th><th>Type</th><th>Description</th><th className="rt">Amount</th></tr></thead>
+               <table className="tbl">
+          <thead><tr><th>Date</th><th>Type</th><th>Description</th><th className="rt">Amount</th><th></th></tr></thead>
           <tbody>
-            {ocpRecords.length === 0 && <tr><td colSpan={4}><div className="empty">No entries yet.</div></td></tr>}
-            {ocpRecords.slice(0, 25).map(r => (
-              <tr key={r.id}>
-                              <td className="mono">{r.date}</td>
+           {ocpMonthRecords.length === 0 && <tr><td colSpan={5}><div className="empty">No entries for this month.</div></td></tr>}
+            {ocpMonthRecords.map(r => (
+              <tr key={`${r.table}-${r.id}`}>
+                <td className="mono">{r.date}</td>
                 <td>
                   <span className="badge ba">
                     {r.balance_type === "drawing" ? "Personal Drawing"
@@ -528,49 +586,17 @@ export default function S_Expenses({ outlet, user, toast_ }) {
                 </td>
                 <td style={{ fontSize: 11, color: "var(--mut)" }}>{r.description || "—"}</td>
                 <td className="rt mono cr bold">Rs.{fmt(r.credit)}</td>
+                <td>
+                  {r.ref?.startsWith("OCP-") && (
+                    <button className="btn btnsm" title="Delete" disabled={!!deletingId} onClick={() => deleteOtherPayment(r)}>🗑</button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
-        </table>
+      </table>
       </div>
-
-      {/* ── Cash Balance Detail (month-end reconciliation) ── */}
-      <div className="card">
-        <div className="chd"><h3>Cash Balance Detail — {cbMonth}</h3></div>
-        <div style={{ padding: 14 }}>
-          <div className="fg">
-            <div className="ff">
-              <label>Petty Cash (Rs.)</label>
-              <input type="number" value={pettyCash} onChange={e => setPettyCashVal(e.target.value)} />
-            </div>
-            <div className="ff">
-              <label>Coins (Rs.)</label>
-              <input type="number" value={coins} onChange={e => setCoinsVal(e.target.value)} />
-            </div>
-            <div className="ff">
-              <label>Total Pending Date</label>
-              <input type="date" value={pendDate} onChange={e => setPendDateVal(e.target.value)} />
-            </div>
-            <div className="ff">
-              <label>Total Pending (Rs.)</label>
-              <input type="number" value={pendAmt} onChange={e => setPendAmtVal(e.target.value)} />
-            </div>
-            <div className="ff">
-              <label>Different Sign</label>
-              <select value={diffSign} onChange={e => setDiffSignVal(e.target.value)}>
-                <option value="+">+ (Cash Over)</option>
-                <option value="-">− (Cash Short)</option>
-              </select>
-            </div>
-            <div className="ff">
-              <label>Different (Rs.)</label>
-              <input type="number" value={diffAmt} onChange={e => setDiffAmtVal(e.target.value)} />
-            </div>
-          </div>
-          <button className="btn btnd btnsm" onClick={saveCashDetail}>{I.check} Save Cash Balance Detail</button>
-        </div>
-      </div>
+           )}
        </>
   );
 }
-  
