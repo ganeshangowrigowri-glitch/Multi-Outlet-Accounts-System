@@ -284,7 +284,7 @@ function S_GL({ outlet }) {
 // ═══════════════════════════════════════════
 // CASH LEDGER (staff)
 // ═══════════════════════════════════════════
- function S_Cash({ outlet, toast_ }) {
+ function S_Cash({ outlet, toast_, active }) {
   const [ledger,  setL]    = useState([]);
   const [bfBal,   setBF]   = useState(0);
   const [bfDate,  setBFD]  = useState(today());
@@ -309,10 +309,28 @@ function S_GL({ outlet }) {
       setBF(b); setBFD(d || today()); setBfEditDate(d || today());
     });
 
-  useEffect(() => {
+    useEffect(() => {
     getCashLedger(outlet).then(setL);
     loadBaseBF();
   }, [outlet]);
+
+  // Reload ledger rows only. If it fails, keep the rows already on screen.
+  const [refreshing, setRefreshing] = useState(false);
+
+  async function refreshLedger(showMsg) {
+    setRefreshing(true);
+    const { data, error } = await supabase
+      .from("cash_ledger").select("*").eq("outlet_id", outlet).order("date");
+    setRefreshing(false);
+    if (error) { toast_("Refresh failed — check connection", "err"); return; }
+    setL(data || []);
+    if (showMsg) toast_("Ledger refreshed ✓");
+  }
+
+  // Auto refresh every time In Hand Cash is opened
+  useEffect(() => {
+    if (active) refreshLedger(false);
+  }, [active]);
 
   // Load the B/F saved for the selected month (0 if none).
   useEffect(() => {
@@ -550,7 +568,12 @@ const balanceAsOfDaySheetDate = useMonthBF
      <div className="card cash-print-area">
   <div className="chd">
     <div><h3>In Hand Cash Ledger (1001)</h3><p>Auto-linked from Sales, Expenses, Returns</p></div>
-    <button className="btn btnd btnsm no-print" onClick={()=>window.print()}>{I.print} Print</button>
+       <div className="no-print" style={{display:"flex",gap:8}}>
+      <button className="btn btnd btnsm" onClick={()=>refreshLedger(true)} disabled={refreshing}>
+        {refreshing ? "Refreshing…" : "↻ Refresh"}
+      </button>
+      <button className="btn btnd btnsm" onClick={()=>window.print()}>{I.print} Print</button>
+    </div>
   </div>
       <div className="no-print" style={{padding:"10px 14px 0",display:"flex",gap:8,alignItems:"flex-end",flexWrap:"wrap"}}>
         <div className="ff" style={{marginBottom:0}}>
@@ -1169,7 +1192,7 @@ function StaffPortal({ user, onLogout }) {
           {keep("inv",      <S_Inventory outlet={outlet} user={user} toast_={toast_} subTab={invSubTab} setSubTab={setInvSubTab} dailyTab={invDailyTab} setDailyTab={setInvDailyTab}/>)}
           {keep("pur",      <S_Purchase outlet={outlet} user={user} toast_={toast_}/>)}
           {keep("exp",      <S_Expenses outlet={outlet} user={user} toast_={toast_}/>)}
-          {keep("cash",     <S_Cash outlet={outlet} toast_={toast_}/>)}
+          {keep("cash",     <S_Cash outlet={outlet} toast_={toast_} active={page==="cash"}/>)}
           {keep("bank",     <S_Bank outlet={outlet} toast_={toast_}/>)}
           {keep("card",     <S_Card outlet={outlet} toast_={toast_}/>)}
           {keep("capital",  <S_Capital outlet={outlet} toast_={toast_}/>)}
