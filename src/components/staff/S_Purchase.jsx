@@ -22,7 +22,7 @@ function applyOutletOverrides(masterItems, overridesMap, dateStr) {
     .map(item => {
       const ovKey = `${item.code}__${item.supplier}`;
       const ov = overridesMap[ovKey];
-      const { unitCost, sellingPrice } = resolveOutletPrice(ov, dateStr, item.unitCost, item.sellingPrice);
+      const { unitCost, sellingPrice } = resolveItemPrice(item, ov, dateStr);
       return { ...item, unitCost, sellingPrice };
     });
 }
