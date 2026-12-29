@@ -210,12 +210,13 @@ async function openEdit(item) {
   const existing = await getOpeningStock(selOutlet, openingDate);
   const savedQty = existing?.main?.[ovKey] || "";
   
-    setEf({
+        setEf({
     sellingPrice: ov.sellingPrice !== undefined ? ov.sellingPrice : item.sellingPrice,
     unitCost:     ov.unitCost     !== undefined ? ov.unitCost     : item.unitCost,
     hidden:       ov.hidden || false,
     qty:          savedQty,
-    priceDate:    today(),
+    priceDate:    "",
+    origPrice:    ov.sellingPrice !== undefined ? ov.sellingPrice : item.sellingPrice,
   });
   setOpeningDate(openingDate);     
   setEditItem(item);
@@ -258,21 +259,41 @@ async function openEdit(item) {
   try {
     const ovKey  = `${editItem.code}__${editItem.supplier}`;
     const prevOv = overrides[ovKey] || {};
-    const pDate  = ef.priceDate || today();
-       const unitCost     = Number(editItem.unitCost) || 0;   // cost is never set per outlet
+       const pDate  = ef.priceDate || "";
+    const unitCost     = Number(editItem.unitCost) || 0;   // cost is never set per outlet
     const sellingPrice = Number(ef.sellingPrice) || 0;
+    const priceEdited  = Number(ef.sellingPrice) !== Number(ef.origPrice);
 
-      await upsertOutletPrice(selOutlet, ovKey, false, pDate, Number(editItem.unitCost) || 0, sellingPrice);
+    if (priceEdited && !pDate) {
+      toast_("Choose the Price Change Date", "err");
+      return;
+    }
+    if (pDate && ef.sellingPrice === "") {
+      toast_("Enter the selling price", "err");
+      return;
+    }
+
+    // A price row is saved ONLY when a date was chosen
+    if (pDate) {
+      await upsertOutletPrice(selOutlet, ovKey, false, pDate, unitCost, sellingPrice);
+    }
     await setOutletItemHidden(selOutlet, ovKey, false, ef.hidden);
 
-    const priceHistory = [
-      ...(prevOv.priceHistory || []).filter(h => h.date !== pDate),
-      { date: pDate, unitCost: Number(editItem.unitCost) || 0, sellingPrice },
-    ].sort((a, b) => a.date.localeCompare(b.date));
-    setOverridesState({
-      ...overrides,
-      [ovKey]: { unitCost: Number(editItem.unitCost) || 0, sellingPrice, hidden: ef.hidden, priceHistory },
-    });
+    if (pDate) {
+      const priceHistory = [
+        ...(prevOv.priceHistory || []).filter(h => h.date !== pDate),
+        { date: pDate, unitCost, sellingPrice },
+      ].sort((a, b) => a.date.localeCompare(b.date));
+      setOverridesState({
+        ...overrides,
+        [ovKey]: { unitCost, sellingPrice, hidden: ef.hidden, priceHistory },
+      });
+    } else {
+      setOverridesState({
+        ...overrides,
+        [ovKey]: { ...prevOv, hidden: ef.hidden },
+      });
+    }
 
     if (ef.qty !== "" && ef.qty != null) {
       await saveOpeningQtyForDate(editItem, ef.qty, openingDate, selOutlet);
@@ -504,7 +525,7 @@ async function openEdit(item) {
           </div>
           <div className="ff" style={{marginBottom:10}}>
             <label>Price Change Date</label>
-            <input type="date" value={ef.priceDate || today()}
+             <input type="date" value={ef.priceDate || ""}
               onChange={e=>setEf({...ef,priceDate:e.target.value})}/>
             <div style={{fontSize:11,color:"var(--mut)",marginTop:3}}>
               New cost/price apply from this date onward, until the next change.
@@ -649,10 +670,11 @@ async function openEdit(item) {
   
      setEf({
     sellingPrice: ov.sellingPrice !== undefined ? ov.sellingPrice : item.sellingPrice,
+    origPrice:    ov.sellingPrice !== undefined ? ov.sellingPrice : item.sellingPrice,
     unitCost:     ov.unitCost     !== undefined ? ov.unitCost     : item.unitCost,
     hidden:       ov.hidden || false,
     qty:          savedQty,
-    priceDate:    today(),
+    priceDate:    "",
   });
   setOpeningDate(openingDate);  // Keep current selected date
   setEditItem(item);
