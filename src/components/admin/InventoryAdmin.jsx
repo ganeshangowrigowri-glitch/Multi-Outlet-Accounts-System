@@ -7,6 +7,7 @@ import { I } from "../../utils/icons";
 import { SEED_INVENTORY, SEED_EMPTY, SUPPLIERS_LIST, SUP_COLOR, ITEM_TYPES, OUTLETS, OUTLET_INV_SEEDS } from "../../data/seeds";
 import Modal from "../shared/Modal";
 import S_Inventory from "../staff/S_Inventory";
+import OpeningCarryForward from "./OpeningCarryForward";
 
 const fmt = n => Number(n||0).toLocaleString("en-LK",{minimumFractionDigits:2,maximumFractionDigits:2});
 const today = () => new Date().toISOString().split("T")[0];
@@ -2265,8 +2266,11 @@ async function saveSupplier() {
       )}
 
       {/* ══════════ TAB 3 — OUTLET INVENTORY ══════════ */}
-      {invTab==="outlet" && (
-        <OutletInventoryPanel inv={inv} toast_={toast_} allSupColors={allSupColors} adminOutlets={outletNames}/>
+            {invTab==="outlet" && (
+        <>
+          {isAdmin && <OpeningCarryForward inv={inv} outlets={outletNames} toast_={toast_}/>}
+          <OutletInventoryPanel inv={inv} toast_={toast_} allSupColors={allSupColors} adminOutlets={outletNames}/>
+        </>
       )}
 
       {/* ══════════ TAB 4 — OUTLET EMPTY INVENTORY ══════════ */}
