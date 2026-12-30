@@ -379,7 +379,35 @@ export const getSales = async (outlet) => {
   if (error) { console.error("getSales:", error); return []; }
   return data.map(r => ({ ...r, outlet: r.outlet_id }));
 };
- 
+// Same data as getSales, but reports an error instead of an empty list
+export const getSalesStrict = async (outlet) => {
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const { data, error } = await supabase
+      .from("sales").select("*").eq("outlet_id", outlet).order("date", { ascending: false });
+    if (!error) return data.map(r => ({ ...r, outlet: r.outlet_id }));
+    lastError = error;
+    if (attempt < 3) await new Promise(res => setTimeout(res, attempt * 2000));
+  }
+  throw lastError;
+};
+
+// One month of sales totals for all outlets (read only)
+export const getSalesTotalsForMonth = async (month) => {
+  const [y, m] = month.split("-").map(Number);
+  const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+  const all = [];
+  while (true) {
+    const { data, error } = await supabase
+      .from("sales").select("id, outlet_id, date, total")
+      .gte("date", `${month}-01`).lt("date", next)
+      .order("id")
+      .range(all.length, all.length + 999);
+    if (error) throw error;
+    if (!data.length) return all;
+    all.push(...data);
+  }
+}
 export const getSalesRange = async (outlet, from, to) => {
   let q = supabase.from("sales").select("*").eq("outlet_id", outlet).order("date", { ascending: false });
   if (from) q = q.gte("date", from);

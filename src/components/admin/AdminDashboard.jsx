@@ -19,7 +19,7 @@ import {
   getClerks, saveClerks, addClerk, updateClerk, deleteClerk,
   ensureOutlets, addOutlet, deleteOutlet, sortOutletsByOrder,
   getInventoryMaster,
-  getSales, getExpenses, getCOA
+    getSalesTotalsForMonth, getExpenses, getCOA
 } from "../../db";
 import { AREAS, getOutletArea } from "../../data/areas";
 
@@ -266,11 +266,14 @@ const [hoverBar, setHoverBar] = useState(null);
 useEffect(() => {
   if (page !== "dash" || !outlets.length || salesByOutlet !== null) return;
   let alive = true;
-  Promise.all(
-    [...new Set(outlets)].map(o =>
-      getSales(o).then(r => [o, asArray(r)]).catch(() => [o, []])
-    )
-  ).then(rows => { if (alive) setSBO(Object.fromEntries(rows)); });
+   getSalesTotalsForMonth(mo)
+    .then(rows => {
+      if (!alive) return;
+      const byOutlet = Object.fromEntries(outlets.map(o => [o, []]));
+      rows.forEach(r => byOutlet[r.outlet_id]?.push(r));
+      setSBO(byOutlet);
+    })
+    .catch(err => console.error("Dashboard sales:", err));
   return () => { alive = false; };
 }, [page, outlets, salesByOutlet]);
 
