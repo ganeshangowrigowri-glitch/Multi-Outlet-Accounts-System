@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { ls, lss, fmt, oKey, today, uid } from "../../utils/helpers";
-import { addSale, deleteSaleForDate, addCashEntry,deleteCashEntryForDate, deleteEmptyCashEntriesForDate, addGLEntry, getPurchases, getTransfers, getReturns, getSales, getInventoryMaster,  getEmptyInventoryMaster, getOpeningStock, saveOpeningStock, getSuppliers} from "../../db";
+import { replaceSaleForDate, addCashEntry,deleteCashEntryForDate, deleteEmptyCashEntriesForDate, addGLEntry, getPurchases, getTransfers, getReturns, getSales, getInventoryMaster,  getEmptyInventoryMaster, getOpeningStock, saveOpeningStock, getSuppliers} from "../../db";
 import { I } from "../../utils/icons";
 import { SEED_INVENTORY } from "../../data/seeds";
 import { resolveOutletPrice, resolveItemPrice, loadOutletOverridesFromDB } from "../admin/InventoryAdmin";
@@ -1220,13 +1220,12 @@ return { ...r, [field]: val };
   () => withTimeout(propagateOpeningForward(outlet, mainDate, om, null))
 );
 await openingWriteLockRef.current;
-  await deleteSaleForDate(outlet, mainDate, false);
-  await addSale(outlet, {
+   await replaceSaleForDate(outlet, {
     date: mainDate,
     items: mainRowsWithDerived,
     total: totalSale,
     paymentMethod: "cash",
-  });
+  }, false);
   await deleteCashEntryForDate(outlet, mainDate, "Daily Sale"); 
   await addCashEntry(outlet, {
     date: mainDate,
@@ -1305,8 +1304,7 @@ await openingWriteLockRef.current;
     const d = deriveEmp(r);
     return { ...r, ...d, isEmptyItem: true };
   });
-    await deleteSaleForDate(outlet, empDate, true);
-  await addSale(outlet, { date: empDate, items: empRowsWithDerived, total: 0, paymentMethod: "empty" });
+   await replaceSaleForDate(outlet, { date: empDate, items: empRowsWithDerived, total: 0, paymentMethod: "empty" }, true);
 
   // Clear any Empty Sold/Return/Purchase cash rows already saved for
   // this date — including stale ones from before the Quarts-only fix —

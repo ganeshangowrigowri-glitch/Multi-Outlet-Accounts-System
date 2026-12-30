@@ -433,6 +433,32 @@ export const deleteSaleForDate = async (outlet, date, isEmptyBatch) => {
   const { error: delErr } = await supabase.from("sales").delete().in("id", idsToDelete);
   if (delErr) console.error("deleteSaleForDate (delete):", delErr);
 };
+// Saves the new sales record FIRST, then removes the old one(s).
+export const replaceSaleForDate = async (outlet, sale, isEmptyBatch) => {
+  const { data: old, error: selErr } = await supabase
+    .from("sales").select("id, items")
+    .eq("outlet_id", outlet).eq("date", sale.date);
+  if (selErr) throw selErr;
+
+  const oldIds = (old || [])
+    .filter(r => (r.items || []).some(i => !!i.isEmptyItem) === !!isEmptyBatch)
+    .map(r => r.id);
+
+  const { error: insErr } = await supabase.from("sales").insert({
+    outlet_id:      outlet,
+    date:           sale.date,
+    items:          sale.items,
+    total:          sale.total,
+    payment_method: sale.paymentMethod || "cash",
+    notes:          sale.notes || "",
+  });
+  if (insErr) throw insErr;   // nothing has been deleted
+
+  if (oldIds.length) {
+    const { error: delErr } = await supabase.from("sales").delete().in("id", oldIds);
+    if (delErr) throw delErr;
+  }
+};
  
 // ─── RETURNS ────────────────────────────────────────────────
 export const getReturns = async (outlet) => {
