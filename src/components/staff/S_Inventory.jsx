@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { ls, lss, fmt, oKey, today, uid } from "../../utils/helpers";
-import { replaceSaleForDate, addCashEntry,deleteCashEntryForDate, deleteEmptyCashEntriesForDate, addGLEntry, getPurchases, getTransfers, getReturns, getSales, getInventoryMaster,  getEmptyInventoryMaster, getOpeningStock, saveOpeningStock, getSuppliers} from "../../db";
+import { replaceSaleForDate, addCashEntry,deleteCashEntryForDate, deleteEmptyCashEntriesForDate, addGLEntry, getPurchases, getTransfers, getReturns, getSales, getInventoryMaster,  getEmptyInventoryMaster, getOpeningStock, saveOpeningStock, getSuppliers, getSalesStrict} from "../../db";
 import { I } from "../../utils/icons";
 import { SEED_INVENTORY } from "../../data/seeds";
 import { resolveOutletPrice, resolveItemPrice, loadOutletOverridesFromDB } from "../admin/InventoryAdmin";
@@ -506,11 +506,13 @@ export default function S_Inventory({ outlet, user, toast_, subTab, dailyTab }) 
   "2019-BAG","2020-SODA","2021-GOLD LEAF","2022-BITE","2023-KASTHURI W/S",
 ]);
 
+const [supReady, setSupReady] = useState(false);
 useEffect(() => {
   getSuppliers().then(data => {
     if (data && data.length > 0) {
       setSupOrder(data.map(s => s.id));
     }
+    setSupReady(true);
   });
 }, []);
 
@@ -529,7 +531,7 @@ useEffect(() => {
   const [saleDiffSign,  setSaleDiffSign]  = useState("+");
   const [saleDiffAmt,   setSaleDiffAmt]   = useState("");
   const saleDiffKeyRef = useRef("");
-    const [csFrom,        setCsFrom]        = useState(() => today().slice(0, 7) + "-01");
+  const [csFrom,        setCsFrom]        = useState(() => today().slice(0, 7) + "-01");
   const [csTo,          setCsTo]          = useState(today);
   const [csSupFilter,   setCsSupFilter]   = useState("ALL");   // full supplier id, e.g. "2004-IDL"
   const [physStock,     setPhysStock]     = useState({});
@@ -538,15 +540,26 @@ const [dbTransfers, setDbTransfers] = useState([]);
 const [dbReturns,   setDbReturns]   = useState([]);
 const [dbSales,     setDbSales]     = useState([]);
 const dbSalesRef = useRef([]);
+const [txnOutlet, setTxnOutlet] = useState("");
+const [ovrOutlet, setOvrOutlet] = useState("");
+const [invReady,  setInvReady]  = useState(false);
+const latestOutletRef = useRef(outlet);
+latestOutletRef.current = outlet;
+const dataReady = txnOutlet === outlet && ovrOutlet === outlet && invReady;
+
 const refreshTxnData = useCallback(() => {
-  getPurchases(outlet).then(setDbPurchases);
-  getTransfers(outlet).then(setDbTransfers);
-  getReturns(outlet).then(setDbReturns);
+  Promise.all([getPurchases(outlet), getTransfers(outlet), getReturns(outlet)])
+    .then(([p, t, r]) => {
+      if (latestOutletRef.current !== outlet) return;
+      setDbPurchases(p);
+      setDbTransfers(t);
+      setDbReturns(r);
+      setTxnOutlet(outlet);
+    });
 }, [outlet]);
 
 useEffect(() => {
-  refreshTxnData();
-  getSales(outlet).then(data => { setDbSales(data); dbSalesRef.current = data; });
+refreshTxnData();
 }, [outlet, refreshTxnData]);
 
 
@@ -572,8 +585,30 @@ useEffect(() => {
   const skipNextReloadDateRef = useRef(null);
   const skipNextEmpReloadDateRef = useRef(null);
   const openingWriteLockRef = useRef(Promise.resolve());
-  const savingMainRef = useRef(false);
+   const savingMainRef = useRef(false);
   const savingEmpRef  = useRef(false);
+
+  // Load lock: which outlet + date is fully loaded on screen
+  const [mainLoadedKey, setMainLoadedKey] = useState("");
+  const [empLoadedKey,  setEmpLoadedKey]  = useState("");
+  const [loadError,     setLoadError]     = useState("");
+  const mainLoadSeq = useRef(0);
+  const empLoadSeq  = useRef(0);
+  const salesReqRef = useRef(null);
+  const mainLocked = mainLoadedKey !== `${outlet}|${mainDate}`;
+  const empLocked  = empLoadedKey  !== `${outlet}|${empDate}`;
+
+  // Main and Empty share one download if they ask at the same time
+  const fetchSales = () => {
+    if (salesReqRef.current?.outlet !== outlet) {
+      const req = { outlet };
+      req.promise = getSalesStrict(outlet).finally(() => {
+        if (salesReqRef.current === req) salesReqRef.current = null;
+      });
+      salesReqRef.current = req;
+    }
+    return salesReqRef.current.promise;
+  };
   const mainScrollBy = useCallback(d => mainTableRef.current?.scrollBy({ left:d, behavior:"smooth" }), []);
   const empScrollBy  = useCallback(d => empTableRef.current?.scrollBy({ left:d, behavior:"smooth" }), []);
 
@@ -586,10 +621,15 @@ const refreshOutletOverrides = useCallback(() => {
   Promise.all([
     loadOutletOverridesFromDB(outlet, false),
     loadOutletOverridesFromDB(outlet, true),
-  ]).then(([mainOv, empOv]) => {
+   ]).then(([mainOv, empOv]) => {
+    if (latestOutletRef.current !== outlet) return;
     setOutletOverridesMain(mainOv);
     setOutletOverridesEmp(empOv);
-  }).catch(err => console.error("OVR load failed", err));
+    setOvrOutlet(outlet);
+  }).catch(err => {
+    console.error("OVR load failed", err);
+    setLoadError("Could not load prices. Check the internet and reload the page.");
+  });
 }, [outlet]);
 
 useEffect(() => {
@@ -604,8 +644,9 @@ useEffect(() => {
 
 // ── Load master inventory from Supabase ──
 useEffect(() => {
+  if (!supReady) return;
   // Load empty master separately to guarantee prices from Tab 2
-  getEmptyInventoryMaster().then(empData => {
+  const emptyReq = getEmptyInventoryMaster().then(empData => {
     if (empData && empData.length > 0) {
       const empItems = empData.filter(i => i.supplier !== "EMPTY PURCHASE");
       setEmptyMaster(empItems);
@@ -613,7 +654,7 @@ useEffect(() => {
   });
 
 
-  getInventoryMaster().then(data => {
+   const mainReq = getInventoryMaster().then(data => {
     if (data && data.length > 0) {
       // EMP items already handled above — skip them here
       const empItems = data.filter(i => i.type === "EMP" && i.supplier !== "EMPTY PURCHASE");
@@ -634,7 +675,8 @@ useEffect(() => {
       setMasterInv(sorted);
     }
   });
-}, [supOrder]);
+  Promise.all([emptyReq, mainReq]).then(() => setInvReady(true));
+}, [supOrder, supReady]);
 
 const seedMain = useMemo(
   () => getOutletInventory(outlet, masterInv, outletOverridesMain, mainDate),
@@ -680,10 +722,11 @@ const [empRows, setER] = useState(() =>
     }))
 );
   
-  useEffect(() => {
+    useEffect(() => {
+  if (!dataReady) return;
   if (skipNextReloadRef.current) {
     skipNextReloadRef.current = false;
-    if (skipNextReloadDateRef.current === mainDate) {
+       if (skipNextReloadDateRef.current === mainDate && !mainLocked) {
       skipNextReloadDateRef.current = null;
       return;
     }
@@ -737,8 +780,26 @@ lsMain.forEach(i => { baseMain[i.code] = baseQtyByCode[i.code] || 0; });
       rV[l.itemCode] = (rV[l.itemCode] || 0) + (parseFloat(l.qty) || 0);
     }));
 
+    const seq = ++mainLoadSeq.current;
+  const loadKey = `${outlet}|${mainDate}`;
+
   (async () => {
+    // New outlet or date: get fresh sales BEFORE filling the table
+    if (mainLoadedKey !== loadKey) {
+      setLoadError("");
+      try {
+        const sales = await fetchSales();
+        if (seq !== mainLoadSeq.current) return;
+        dbSalesRef.current = sales;
+        setDbSales(sales);
+      } catch (err) {
+        console.error("Sales load failed", err);
+        if (seq === mainLoadSeq.current) setLoadError("Could not load sales. Check the internet and reload the page.");
+        return;
+      }
+    }
     const opening = await getOpeningStock(outlet, mainDate);
+    if (seq !== mainLoadSeq.current) return;   // user already moved to another date
     let mergedMain = opening?.main
       ? { ...baseMain, ...opening.main }
       : baseMain;
@@ -851,14 +912,16 @@ lsMain.forEach(i => { baseMain[i.code] = baseQtyByCode[i.code] || 0; });
         rate:     adminSP,
         endStock: null,
       };
-    }));
+      }));
+    setMainLoadedKey(loadKey);
   })();
-}, [outlet, mainDate, masterInv, outletOverridesMain, dbPurchases, dbTransfers, dbReturns]); // eslint-disable-line
+}, [outlet, mainDate, masterInv, outletOverridesMain, dbPurchases, dbTransfers, dbReturns, dataReady]); // eslint-disable-line
 
 useEffect(() => {
-  if (skipNextEmpReloadRef.current) {
+  if (!dataReady) return;
+   if (skipNextEmpReloadRef.current) {
     skipNextEmpReloadRef.current = false;
-    if (skipNextEmpReloadDateRef.current === empDate) {
+    if (skipNextEmpReloadDateRef.current === empDate && !empLocked) {
       skipNextEmpReloadDateRef.current = null;
       return;
     }
@@ -925,8 +988,26 @@ const pQ = {}, ipQ = {};
     autoReceivedByCode[cfg.emptyCode] = sum;
   });
 
+     const seq = ++empLoadSeq.current;
+  const loadKey = `${outlet}|${empDate}`;
+
     (async () => {
+    // New outlet or date: get fresh sales BEFORE filling the table
+    if (empLoadedKey !== loadKey) {
+      setLoadError("");
+      try {
+        const sales = await fetchSales();
+        if (seq !== empLoadSeq.current) return;
+        dbSalesRef.current = sales;
+        setDbSales(sales);
+      } catch (err) {
+        console.error("Sales load failed", err);
+        if (seq === empLoadSeq.current) setLoadError("Could not load sales. Check the internet and reload the page.");
+        return;
+      }
+    }
         const opening = await getOpeningStock(outlet, empDate);
+    if (seq !== empLoadSeq.current) return;   // user already moved to another date
     let mergedEmp = opening?.emp
       ? { ...baseEmp, ...opening.emp }
       : baseEmp;
@@ -1032,8 +1113,9 @@ const pQ = {}, ipQ = {};
         };
       })
     );
+    setEmpLoadedKey(loadKey);
   })();
-}, [outlet, empDate, dbPurchases, masterInv, emptyMaster, outletOverridesEmp]); // eslint-disable-line
+}, [outlet, empDate, dbPurchases, masterInv, emptyMaster, outletOverridesEmp, dataReady]); // eslint-disable-line
 
   
 
@@ -1105,7 +1187,7 @@ function deriveMain(r) {
   // ─────────────────────────────────────────────────────────
   //  FIELD UPDATERS
   // ─────────────────────────────────────────────────────────
-const updM = (id, field, val) => setMR(prev => prev.map(r => {
+const updM = (id, field, val) => !mainLocked && setMR(prev => prev.map(r => {
   if (r.id !== id) return r;
   autoMain.markDirty();   // real user edit → eligible for auto-save
   // When sold changes, clear endStock so it auto-follows balance
@@ -1119,7 +1201,7 @@ if (field === "endStock") {
   return { ...r, [field]: parseFloat(val) || 0 };
 }));
 
-const updE = (id, field, val) => setER(prev => prev.map(r => {
+const updE = (id, field, val) => !empLocked && setER(prev => prev.map(r => {
   if (r.id !== id) return r;
   autoEmp.markDirty();
   // Staff typed a sold qty → remember it so the auto total never overwrites it.
@@ -1141,6 +1223,7 @@ return { ...r, [field]: val };
 
   // Empty save had no re-entrancy guard (Main already has savingMainRef)
   async function saveEmpGuarded(auto) {
+    if (empLocked) { if (auto !== true) toast_("Still loading, please wait", "err"); return false; }
     if (savingEmpRef.current && Date.now() - savingEmpRef.current > 50000) savingEmpRef.current = false;  // stuck save → release
     if (savingEmpRef.current) {
       if (auto !== true) toast_("A save is still running — please wait a moment and try again", "err");
@@ -1181,7 +1264,8 @@ return { ...r, [field]: val };
   // ─────────────────────────────────────────────────────────
   //  SAVE MAIN DAILY SALE
   // ─────────────────────────────────────────────────────────
-  async function saveMainSale(auto) {
+    async function saveMainSale(auto) {
+  if (mainLocked) { if (auto !== true) toast_("Still loading, please wait", "err"); return false; }
   const isAuto = auto === true;          // onClick passes an event object, so compare strictly
    if (savingMainRef.current && Date.now() - savingMainRef.current > 50000) savingMainRef.current = false;  // stuck save → release
   if (savingMainRef.current) {
@@ -1812,18 +1896,15 @@ const pk = `${item.id}_${fromDate}_${toDate}`;
              date={mainDate} setDate={async d => {
              if (!(await autoMain.flush())) { toast_("Could not save yet — date not changed. Click Save Daily Sale to retry."); return; }
              setMainDate(d);
-             getSales(outlet).then(data => {
-             dbSalesRef.current = data;
-             setDbSales(data);
-             });
              }}
                 supFilter={mainSupFilter} setSupFilter={setMainSupFilter}
                 suppliers={mainSuppliers}
-                onSave={saveMainSale} saveLabel="Save Daily Sale"
+                onSave={saveMainSale} saveLabel={mainLocked ? (loadError ? "Not loaded" : "Loading…") : "Save Daily Sale"}
                 count={filteredMain.length} supLabel="Supplier"
                 search={mainSearch} setSearch={setMainSearch}
               />
-             <ScrollArrows scrollBy={mainScrollBy} status={autoMain.status} onRetry={autoMain.retry} />
+            <ScrollArrows scrollBy={mainScrollBy} status={autoMain.status} onRetry={autoMain.retry} />
+             {mainLocked && loadError && <div style={{ color:"var(--red)", fontSize:12 }}>{loadError}</div>}
               <div data-inv-tbl ref={mainTableRef} style={{ flex:1, overflowX:"auto", overflowY:"scroll", minHeight:0, height:0 }}>
                 <table className="tbl tin" style={{ minWidth:1100, width:"100%" }}>
                   <thead style={{ position:"sticky", top:0, zIndex:5, background:"var(--s2,#1e1e3a)" }}>
@@ -1847,7 +1928,7 @@ const pk = `${item.id}_${fromDate}_${toDate}`;
                       <th>End Stock</th>
                     </tr>
                     </thead>
-                  <tbody onKeyDown={navKey}>
+                  <tbody onKeyDown={navKey} style={mainLocked ? { pointerEvents:"none", opacity:0.45 } : undefined}>
                     {filteredMain.length === 0 && (
                       <tr><td colSpan={17}><div className="empty">No items.</div></td></tr>
                     )}
@@ -1915,11 +1996,11 @@ const pk = `${item.id}_${fromDate}_${toDate}`;
                )}</span></div>
               <div style={{ display:"flex", alignItems:"center", gap:6 }}>
                Total Sales Difference:
-              <select value={saleDiffSign} onChange={e => setSaleDiffSign(e.target.value)} style={{ ...iS, width:52 }}>
+                            <select disabled={mainLocked} value={saleDiffSign} onChange={e => setSaleDiffSign(e.target.value)} style={{ ...iS, width:52 }}>
                <option value="+">+</option>
                <option value="-">−</option>
                </select>
-               <input type="number" min="0" value={saleDiffAmt}
+               <input disabled={mainLocked} type="number" min="0" value={saleDiffAmt}
                 onChange={e => setSaleDiffAmt(e.target.value)}
                style={{ ...iS, width:100, borderColor:"var(--gld)" }} />
                </div>
@@ -1933,19 +2014,16 @@ const pk = `${item.id}_${fromDate}_${toDate}`;
              <CtrlBar
              date={empDate} setDate={async d => {
               if (!(await autoEmp.flush())) { toast_("Could not save yet — date not changed. Click Save Empty Sale to retry."); return; }
-              setEmpDate(d);
-              getSales(outlet).then(data => {
-              dbSalesRef.current = data;
-              setDbSales(data);
-              });
+               setEmpDate(d);
               }}
                 supFilter={empSupFilter} setSupFilter={setEmpSupFilter}
                 suppliers={empSuppliers}
-                onSave={saveEmpGuarded} saveLabel="Save Empty Sale"
+                 onSave={saveEmpGuarded} saveLabel={empLocked ? (loadError ? "Not loaded" : "Loading…") : "Save Empty Sale"}
                 count={filteredEmp.length} supLabel="Supplier / Type"
                 search={empSearch} setSearch={setEmpSearch}
               />
-              <ScrollArrows scrollBy={empScrollBy} status={autoEmp.status} onRetry={autoEmp.retry} />
+             <ScrollArrows scrollBy={empScrollBy} status={autoEmp.status} onRetry={autoEmp.retry} />
+              {empLocked && loadError && <div style={{ color:"var(--red)", fontSize:12 }}>{loadError}</div>}
                <div data-inv-tbl ref={empTableRef} style={{ flex:1, overflowX:"auto", overflowY:"scroll", minHeight:0, height:0 }}>
                 <table className="tbl tin" style={{ minWidth:1200, width:"100%" }}>
                   <thead style={{ position:"sticky", top:0, zIndex:5, background:"var(--s2,#1e1e3a)" }}>
@@ -1969,7 +2047,7 @@ const pk = `${item.id}_${fromDate}_${toDate}`;
                       <th>End Stock</th>
                     </tr>
                    </thead>
-                  <tbody onKeyDown={navKey}>
+                  <tbody onKeyDown={navKey} style={empLocked ? { pointerEvents:"none", opacity:0.45 } : undefined}>
                     {filteredEmp.length === 0 && (
                       <tr><td colSpan={17}><div className="empty">No empty stock items.</div></td></tr>
                     )}
