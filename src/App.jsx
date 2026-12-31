@@ -480,11 +480,16 @@ function S_GL({ outlet }) {
   const cashOutTotal = rangedLedger.reduce((a, e) => a + (Number(e.credit) || 0), 0);
   const periodBalanceCD = displayBF + ledgerView.reduce((a,t) => a + (t.debit||0) - (t.credit||0), 0);
 
-  // ── Day Sheet Balance: staff-entered actual cash count for one date ──
+   // ── Day Sheet Balance: staff-entered actual cash count for one date ──
   const [daySheetDate, setDaySheetDate] = useState(today());
   const [daySheetAmt,  setDaySheetAmt]  = useState("");
     const [daySheetSaved, setDaySheetSaved] = useState(null); // null = not entered yet
   const [daySheetMonthBF, setDaySheetMonthBF] = useState(null); // saved B/F of the Day Sheet date's month
+
+  // When the ledger shows a single date (From = To), use it as the Day Sheet date
+  useEffect(() => {
+    if (filterFrom && filterFrom === filterTo) setDaySheetDate(filterFrom);
+  }, [filterFrom, filterTo]);
 
   useEffect(() => {
     if (!daySheetDate) { setDaySheetMonthBF(null); return; }
@@ -534,7 +539,7 @@ const balanceAsOfDaySheetDate = useMonthBF
     <></>
     <div className="sg3">
       <div className="sc"><div className="sl">Account</div><div className="sv">1001</div></div>
-      <div className="sc"><div className="sl">Entries</div><div className="sv">{ledger.length}</div></div>
+      <div className="sc"><div className="sl">Entries</div><div className="sv">{dedupedLedger.filter(e => Number(e.debit) || Number(e.credit)).length}</div></div>
       <div className="sc"><div className="sl">Cash Balance</div><div className="sa" style={{color:cashBalanceNow>=0?"var(--grn)":"var(--red)"}}>Rs.{fmt(cashBalanceNow)}</div></div>
     </div>
     <div className="sg2">
@@ -565,7 +570,7 @@ const balanceAsOfDaySheetDate = useMonthBF
         </div>
       </div>
     </div>
-     <div className="card cash-print-area">
+    <div className="card cash-print-area">
   <div className="chd">
     <div><h3>In Hand Cash Ledger (1001)</h3><p>Auto-linked from Sales, Expenses, Returns</p></div>
        <div className="no-print" style={{display:"flex",gap:8}}>
