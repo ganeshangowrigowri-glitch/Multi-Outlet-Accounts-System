@@ -44,11 +44,37 @@ export default function S_AP({ outlet, user, toast_ }) {
     const [manualInv, setManualInv] = useState(false); // toggle: dropdown vs typed invoice no
     const [saving, setSaving] = useState(false); // guards against double-submit in savePayment
    
-  const [aged, setAged] = useState("");
+  // ── Transfer Goods In ledger (read only) ──
+  const [trInRows,  setTrInRows]  = useState([]);
+    const [trInState, setTrInState] = useState("loading");
+  const [trInReload, setTrInReload] = useState(0);
 
-useEffect(() => {
-  if (suppliers.length > 0 && !aged) setAged(suppliers[0].id);
-}, [suppliers]);
+  useEffect(() => {
+    if (subTab !== "trin" || !outlet) return;
+    let cancelled = false;
+    async function load() {
+      setTrInState("loading");
+      setTrInRows([]);
+      const all = [];
+      while (true) {
+        const { data, error } = await supabase
+          .from("transfers").select("*")
+          .eq("to_outlet_id", outlet)
+          .like("notes", "type:in%")
+          .order("date", { ascending: false })
+          .order("id")
+          .range(all.length, all.length + 999);
+        if (cancelled) return;
+        if (error) { console.error("Transfer In load:", error); setTrInState("error"); return; }
+        if (!data.length) break;
+        all.push(...data);
+      }
+      setTrInRows(all);
+      setTrInState("ok");
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [outlet, subTab, trInReload]);
 
 // The Pay Invoice "Supplier" <select> has no blank/placeholder option, so
 // the browser shows the first supplier as visually selected the instant
@@ -210,22 +236,14 @@ if (pf.payType === "Visa Card") {
 }
   
 
-  // ── Aged analysis ──
-  const agedData = () => {
-    const b = { o7: 0, d815: 0, d1521: 0, o22: 0 };
-    invoices.filter(i => i.supplier_id === aged).forEach(inv => {
-      const d   = parseInt((inv.date || "").slice(8, 10)) || 0;
-      const rem = inv.amount - payments
-        .filter(p => p.invNo === inv.invNo)
-        .reduce((a, p) => a + p.amount, 0);
-      if (rem <= 0) return;
-      if      (d >= 1  && d <= 7)  b.o22   += rem;
-      else if (d >= 8  && d <= 14) b.d1521 += rem;
-      else if (d >= 15 && d <= 21) b.d815  += rem;
-      else                          b.o7    += rem;
-    });
-    return b;
-  };
+    // ── Transfer Goods In lines ──
+  const trInLines = trInRows.flatMap(t => {
+    const items = (t.items || []).filter(l => l.itemCode || Number(l.stockValue));
+    const total = items.reduce((a, l) => a + (Number(l.stockValue) || 0), 0);
+    const account = (t.notes || "").split("account:")[1]?.split("|")[0] || "—";
+    return items.map((l, i) => ({ ...l, key: `${t.id}-${i}`, date: t.date, account, total, first: i === 0 }));
+  });
+  const trInTotal = trInLines.reduce((a, l) => a + (Number(l.stockValue) || 0), 0);
 
   const bal = v => {
     const t = invoices.filter(i => i.supplier_id === v).reduce((a, i) => a + Number(i.amount), 0);
@@ -233,12 +251,12 @@ if (pf.payType === "Visa Card") {
     return t - p;
   };
 
-  const ad = agedData();
+
 
   return (
     <>
       <div className="subtabs">
-        {[["sup", "Suppliers"], ["pay", "Pay Invoice"], ["aged", "Aged Analysis"]].map(([id, lbl]) => (
+         {[["sup", "Suppliers"], ["pay", "Pay Invoice"], ["trin", "Transfer Goods In"]].map(([id, lbl]) => (
           <button key={id} className={`subtab ${subTab === id ? "act" : ""}`} onClick={() => setSubTab(id)}>
             {lbl}
           </button>
@@ -253,8 +271,8 @@ if (pf.payType === "Visa Card") {
             <thead>
               <tr>
                 <th>Account ID</th><th>Supplier</th>
-                <th className="rt">Invoiced</th><th className="rt">Paid</th>
-                <th className="rt">Outstanding</th><th>Status</th>
+                <th style={{ textAlign: "right" }}>Invoiced</th><th style={{ textAlign: "right" }}>Paid</th>
+                <th style={{ textAlign: "right" }}>Outstanding</th><th>Status</th>
               </tr>
             </thead>
             <tbody>
@@ -272,7 +290,7 @@ if (pf.payType === "Visa Card") {
                 );
               })}
             </tbody>
-          </table>
+                    </table>
         </div>
       )}
 
@@ -491,66 +509,68 @@ if (pf.payType === "Visa Card") {
 
         </>
       )}
-
-      {/* ── TAB 3: Aged Analysis ── */}
-      {subTab === "aged" && (
-        <>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
-            <label style={{ fontSize: 11, fontWeight: 600, color: "var(--mut)" }}>Supplier:</label>
-            <select value={aged} onChange={e => setAged(e.target.value)}
-              style={{ padding: "5px 9px", background: "var(--s2)", border: "1px solid var(--bdr)", borderRadius: 6, fontSize: 12, color: "var(--txt)", outline: "none" }}>
-              {suppliers.map(s => <option key={s.id} value={s.id}>{s.id} — {s.name}</option>)}
-            </select>
-          </div>
-
-          <div className="agrid">
-            {[["0–7 Days", ad.o7, "var(--grn)"], ["8–14 Days", ad.d815, "var(--gld2)"],
-              ["15–21 Days", ad.d1521, "var(--red)"], ["Over 22 Days", ad.o22, "var(--red)"]].map(([l, v, c]) => (
-              <div className="acard" key={l}>
-                <div className="aval" style={{ color: c }}>Rs.{fmt(v)}</div>
-                <div className="albl">{l}</div>
-              </div>
-            ))}
-          </div>
-
-          <div className="card">
-            <div className="chd">
-              <h3>Aged Payables — {suppliers.find(s => s.id === aged)?.name}</h3>
-              <p>As of {today()}</p>
+      {/* ── TAB 3: Transfer Goods In ── */}
+            {subTab === "trin" && (
+        <div className="card trin-print">
+          <style>{`
+            @media print {
+              .trin-print .chd,
+              .trin-print .chd * { background: #fff !important; color: #000 !important; }
+            }
+          `}</style>
+          <div className="chd">
+            <div>
+              <h3>Transfer Goods In — Ledger</h3>
+              <p>From Purchase → Transfer Goods → Transfer In</p>
             </div>
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>Invoice No</th><th>Date</th><th>Day</th>
-                  <th className="rt">Invoice</th><th className="rt">Paid</th>
-                  <th className="rt">Outstanding</th><th>Bucket</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoices.filter(i => i.supplier_id === aged).length === 0 && (
-                  <tr><td colSpan={7}><div className="empty">No invoices for this supplier.</div></td></tr>
-                )}
-                {invoices.filter(i => i.supplier_id === aged).map(inv => {
-                  const paid = payments.filter(p => p.invNo === inv.invNo && p.supplier_id === aged).reduce((a, p) => a + p.amount, 0);
-                  const b    = inv.amount - paid;
-                  const d    = parseInt((inv.date || "").slice(8, 10)) || 0;
-                  const bkt  = d >= 1 && d <= 7 ? "Over 22" : d >= 8 && d <= 14 ? "15–21" : d >= 15 && d <= 21 ? "8–14" : "0–7";
-                  return (
-                    <tr key={inv.id}>
-                      <td className="mono">{inv.ref}</td>
-                      <td className="mono">{inv.date}</td>
-                      <td>{d}</td>
-                      <td className="rt mono">Rs.{fmt(inv.amount)}</td>
-                      <td className="rt mono cg">Rs.{fmt(paid)}</td>
-                      <td className="rt mono bold" style={{ color: b > 0 ? "var(--red)" : "var(--grn)" }}>Rs.{fmt(b)}</td>
-                      <td><span className={`badge ${bkt === "0–7" ? "bg" : bkt === "Over 22" ? "ba" : "bb"}`}>{bkt}</span></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="no-print" style={{ display: "flex", gap: 8 }}>
+              <button className="btn btnd btnsm" disabled={trInState === "loading"}
+                onClick={() => setTrInReload(n => n + 1)}>
+                ↻ Refresh
+              </button>
+              <button className="btn btnd btnsm" onClick={() => window.print()}>
+                {I.print} Print
+              </button>
+            </div>
           </div>
-        </>
+          {trInState === "loading" && <div className="empty">Loading…</div>}
+          {trInState === "error" && <div className="empty">Could not load Transfer In data. Check the internet and open this tab again.</div>}
+          {trInState === "ok" && (
+            <div style={{ overflowX: "auto" }}>
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Date</th><th>From / Note</th><th>Item Code</th><th>Description</th><th>Type</th>
+                     <th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>Unit Cost</th>
+                    <th style={{ textAlign: "right" }}>Stock Value</th><th style={{ textAlign: "right" }}>Transfer Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {trInLines.length === 0 && (
+                    <tr><td colSpan={9}><div className="empty">No Transfer In entries.</div></td></tr>
+                  )}
+                  {trInLines.map(l => (
+                    <tr key={l.key}>
+                      <td className="mono">{l.date}</td>
+                      <td className="mono">{l.account}</td>
+                      <td className="mono">{l.itemCode}</td>
+                      <td>{l.itemName}</td>
+                      <td>{l.type}</td>
+                      <td className="rt mono">{l.qty}</td>
+                      <td className="rt mono">Rs.{fmt(l.unitCost || 0)}</td>
+                      <td className="rt mono">Rs.{fmt(l.stockValue || 0)}</td>
+                      <td className="rt mono bold">{l.first ? `Rs.${fmt(l.total)}` : ""}</td>
+                    </tr>
+                  ))}
+                  <tr style={{ background: "var(--s3)", borderTop: "2px solid var(--bdr)" }}>
+                    <td colSpan={8} style={{ textAlign: "right", fontWeight: 700 }}>Total Transfer In:</td>
+                    <td className="rt mono bold cg">Rs.{fmt(trInTotal)}</td>
+                  </tr>
+                </tbody>
+               </table>
+            </div>
+          )}
+        </div>
       )}
     </>
   );
