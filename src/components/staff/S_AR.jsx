@@ -2,7 +2,6 @@
 import { useState, useEffect} from "react";
 import { fmt } from "../../utils/helpers";
 import { I } from "../../utils/icons";
-import Ledger from "../shared/Ledger";
 import { supabase } from "../../supabase";
 
 export default function S_AR({ outlet }) {
@@ -11,6 +10,9 @@ export default function S_AR({ outlet }) {
   const [arAccounts, setArAccounts] = useState([]);
 const [arLedger,   setArLedger]   = useState([]);
 const [selId,      setSelId]      = useState("");
+  const [trOut,      setTrOut]      = useState([]);
+  const [trOutState, setTrOutState] = useState("loading");
+  const [reload,     setReload]     = useState(0);
 
 useEffect(() => {
   supabase.from("coa_accounts")
@@ -31,7 +33,35 @@ useEffect(() => {
     .select("*")
     .eq("outlet_id", outlet)
     .then(({ data }) => { if (data) setArLedger(data); });
-}, [outlet]);
+}, [outlet, reload]);
+
+// Item details of Transfer Out (read only)
+useEffect(() => {
+  if (!outlet) return;
+  let cancelled = false;
+  async function load() {
+    setTrOutState("loading");
+    setTrOut([]);
+    const all = [];
+    while (true) {
+      const { data, error } = await supabase
+        .from("transfers").select("*")
+        .eq("from_outlet_id", outlet)
+        .like("notes", "type:out%")
+        .order("date", { ascending: false })
+        .order("id")
+        .range(all.length, all.length + 999);
+      if (cancelled) return;
+      if (error) { console.error("Transfer Out load:", error); setTrOutState("error"); return; }
+      if (!data.length) break;
+      all.push(...data);
+    }
+    setTrOut(all);
+    setTrOutState("ok");
+  }
+  load();
+  return () => { cancelled = true; };
+}, [outlet, reload]);
 
   // Rows for the selected account only
   const filteredRows = arLedger.filter(e => e.account_id === selId);
@@ -44,6 +74,23 @@ const balanceOf = id =>
   const selAcc    = arAccounts.find(a => a.id === selId);
   const selBal    = balanceOf(selId);
   const grandTotal = arAccounts.reduce((a, acc) => a + balanceOf(acc.id), 0);
+  // Print the ledger only
+  const printLedger = () => {
+    document.body.classList.add("print-ar-ledger");
+    window.addEventListener("afterprint",
+      () => document.body.classList.remove("print-ar-ledger"), { once: true });
+    window.print();
+  };
+
+  // Item lines of the selected account
+  const outLines = trOut
+    .filter(t => (t.notes || "").split("account:")[1]?.split("|")[0] === String(selId))
+    .flatMap(t => {
+      const items = (t.items || []).filter(l => l.itemCode || Number(l.stockValue));
+      const total = items.reduce((a, l) => a + (Number(l.stockValue) || 0), 0);
+      return items.map((l, i) => ({ ...l, key: `${t.id}-${i}`, date: t.date, total, first: i === 0 }));
+    });
+  const outTotal = outLines.reduce((a, l) => a + (Number(l.stockValue) || 0), 0);
 
   return (
     <>
@@ -67,9 +114,6 @@ const balanceOf = id =>
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="chd">
           <h3>Accounts Receivable — All Accounts</h3>
-          <button className="btn btnd btnsm no-print" onClick={() => window.print()}>
-            {I.print} Print
-          </button>
         </div>
         <table className="tbl">
           <thead>
@@ -135,11 +179,28 @@ const balanceOf = id =>
       </div>
 
       {/* ── Ledger for selected account ── */}
-      <div className="card">
+            <div className="card arout-print">
+               <style>{`
+          @media print {
+            body.print-ar-ledger *:not(:has(.arout-print)):not(.arout-print):not(.arout-print *) { display: none !important; }
+            body.print-ar-ledger, body.print-ar-ledger *:has(.arout-print) { height: auto !important; max-height: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; }
+            body.print-ar-ledger, body.print-ar-ledger *:has(.arout-print), body.print-ar-ledger .arout-print, body.print-ar-ledger .arout-print * { background: #fff !important; color: #000 !important; box-shadow: none !important; }
+            body.print-ar-ledger .arout-print select, body.print-ar-ledger .arout-print label { display: none !important; }
+          }
+        `}</style>
         <div className="chd">
           <div>
             <h3>Ledger — {selId} · {selAcc?.name || ""}</h3>
             <p>Auto-posted from Purchase → Transfer Goods → Transfer Out</p>
+          </div>
+                    <div className="no-print" style={{ display: "flex", gap: 8 }}>
+            <button className="btn btnd btnsm" disabled={trOutState === "loading"}
+              onClick={() => setReload(n => n + 1)}>
+              ↻ Refresh
+            </button>
+            <button className="btn btnd btnsm" disabled={trOutState !== "ok"} onClick={printLedger}>
+              {I.print} Print
+            </button>
           </div>
         </div>
 
@@ -168,17 +229,48 @@ const balanceOf = id =>
           </div>
         </div>
 
-        <div style={{ padding: 12 }}>
-          {filteredRows.length === 0 && (
-  <div className="empty">No Transfer Out entries for account {selId}.</div>
-)}
-{filteredRows.length > 0 && (
-  <Ledger rows={filteredRows.map(e => ({
-    ...e,
-    type:   (e.debit || 0) > 0 ? "in" : "out",
-    amount: (e.debit || 0) > 0 ? Number(e.debit) : Number(e.credit),
-  }))} bfBal={0} />
-)}
+               <div style={{ padding: 12 }}>
+          {trOutState === "loading" && <div className="empty">Loading…</div>}
+          {trOutState === "error" && <div className="empty">Could not load Transfer Out data. Check the internet and click Refresh.</div>}
+          {trOutState === "ok" && (
+            <div style={{ overflowX: "auto" }}>
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Date</th><th>Item Code</th><th>Description</th><th>Type</th>
+                    <th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>Unit Cost</th>
+                    <th style={{ textAlign: "right" }}>Stock Value</th><th style={{ textAlign: "right" }}>Transfer Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {outLines.length === 0 && (
+                    <tr><td colSpan={8}><div className="empty">No Transfer Out entries for account {selId}.</div></td></tr>
+                  )}
+                  {outLines.map(l => (
+                    <tr key={l.key}>
+                      <td className="mono">{l.date}</td>
+                      <td className="mono">{l.itemCode}</td>
+                      <td>{l.itemName}</td>
+                      <td>{l.type}</td>
+                      <td className="rt mono">{l.qty}</td>
+                      <td className="rt mono">Rs.{fmt(l.unitCost || 0)}</td>
+                      <td className="rt mono">Rs.{fmt(l.stockValue || 0)}</td>
+                      <td className="rt mono bold">{l.first ? `Rs.${fmt(l.total)}` : ""}</td>
+                    </tr>
+                  ))}
+                  <tr style={{ background: "var(--s3)", borderTop: "2px solid var(--bdr)" }}>
+                    <td colSpan={7} style={{ textAlign: "right", fontWeight: 700 }}>Total Transfer Out:</td>
+                    <td className="rt mono bold cg">Rs.{fmt(outTotal)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+          {trOutState === "ok" && Math.abs(outTotal - selBal) > 0.005 && (
+            <div className="nbox nb-a" style={{ marginTop: 8 }}>
+              ⚠ Item total Rs.{fmt(outTotal)} does not match account balance Rs.{fmt(selBal)}.
+            </div>
+          )}
         </div>
       </div>
 
