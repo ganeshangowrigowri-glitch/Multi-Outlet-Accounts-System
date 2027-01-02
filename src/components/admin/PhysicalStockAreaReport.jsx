@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { I } from "../../utils/icons";
-import { getInventoryMaster, getAPInvoices, getAPPayments, getSales } from "../../db";
+import { getInventoryMaster, getAPInvoices, getAPPayments, getSalesRangeStrict } from "../../db";
 import { AREAS, UNASSIGNED_AREA, getOutletArea } from "../../data/areas";
 import { SUPPLIERS_LIST } from "../../data/seeds";
 import { computeStockValBySupplier, computeSupplierBalanceCD, brandOf } from "../Reports";
@@ -56,6 +56,7 @@ export default function PhysicalStockAreaReport({ outlets, toast_ }) {
   const [areaSel, setAreaSel] = useState("ALL");
   const [month, setMonth]     = useState(() => new Date().toISOString().slice(0, 7));
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const [catsByOutlet, setCatsByOutlet] = useState({}); // { outlet: { UG:n, DCSL:n, ... } }
   const [rawByOutlet, setRawByOutlet]   = useState({}); // { outlet: { supplierId: val } } — feeds the credit panel
@@ -91,6 +92,7 @@ export default function PhysicalStockAreaReport({ outlets, toast_ }) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setLoadError(false);
     (async () => {
       if (!invMapRef.current) {
         const inv = await getInventoryMaster();
@@ -98,23 +100,26 @@ export default function PhysicalStockAreaReport({ outlets, toast_ }) {
         (inv || []).forEach(i => { map[i.code] = i; if (i.id) map[i.id] = i; });
         invMapRef.current = map;
       }
-            // Only outlets with real sales (sold > 0) in the selected month get a
-      // stock value. Other outlets show "-" instead of carrying old stock forward.
-      const activeFlags = await Promise.all(
-        outletsInScope.map(async o => {
-          const sales = (await getSales(o)) || [];
-          const traded = sales.some(s =>
-            s.date && s.date.slice(0, 7) === month &&
-            (s.items || []).some(r => !r.isEmptyItem && (parseFloat(r.sold) || 0) > 0)
-          );
-          return [o, traded];
-        })
+      // Only outlets with real sales (sold > 0) in the selected month get a stock value
+const [y, m] = month.split("-").map(Number);
+const from = `${month}-01`;
+const to = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+const entries = [];
+for (let i = 0; i < outletsInScope.length; i += 3) {
+  if (cancelled) return;
+  const batch = await Promise.all(
+    outletsInScope.slice(i, i + 3).map(async o => {
+      const sales = await getSalesRangeStrict(o, from, to);
+      const traded = sales.some(s =>
+        (s.items || []).some(r => !r.isEmptyItem && (parseFloat(r.sold) || 0) > 0)
       );
-      const activeOutlets = activeFlags.filter(([, t]) => t).map(([o]) => o);
-      const entries = await Promise.all(
-        activeOutlets.map(async o => [o, await computeStockValBySupplier(o, month, invMapRef.current)])
-      );
-      if (cancelled) return;
+      if (!traded) return null;
+      return [o, await computeStockValBySupplier(o, month, invMapRef.current)];
+    })
+  );
+  entries.push(...batch.filter(Boolean));
+}
+if (cancelled) return;
 
             // Only these six brandOf() keys get their own column. Everything
       // else — TODDY (brandOf DOES tag this, but it has no column here),
@@ -144,6 +149,7 @@ export default function PhysicalStockAreaReport({ outlets, toast_ }) {
       setLoading(false);
     })().catch(err => {
       console.error("PhysicalStockAreaReport load error:", err);
+      if (!cancelled) { setCatsByOutlet({}); setRawByOutlet({}); setLoadError(true); }if (!cancelled) { setCatsByOutlet({}); setRawByOutlet({}); setLoadError(true); }
       toast_ && toast_("Failed to load physical stock data", "err");
       if (!cancelled) setLoading(false);
     });
@@ -393,6 +399,8 @@ export default function PhysicalStockAreaReport({ outlets, toast_ }) {
 
         {loading ? (
           <div style={{ padding: 30, textAlign: "center", color: "var(--mut)" }}>Loading physical stock…</div>
+        ) : loadError ? (
+        <div className="empty">Could not load data. Please reload the page.</div>
         ) : outletsInScope.length === 0 ? (
           <div className="empty">No outlets found for this selection.</div>
         ) : areaSel === "ALL" && groupedOutlets ? (
@@ -407,7 +415,7 @@ export default function PhysicalStockAreaReport({ outlets, toast_ }) {
           </div>
         )}
 
-        {!loading && outletsInScope.length > 0 && (
+        {!loading && !loadError && outletsInScope.length > 0 && (
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 20px", fontSize: 14, fontWeight: 700, background: "var(--s3)", borderTop: "2px solid var(--bdr2,var(--bdr))" }}>
             <span>TOTAL — {areaLabel}</span>
             <span style={{ fontFamily: "'JetBrains Mono',monospace", color: "var(--grn)" }}>Rs.{fmt(grandTotal)}</span>
