@@ -391,6 +391,20 @@ export const getSalesStrict = async (outlet) => {
   }
   throw lastError;
 };
+// Only the selected dates; reports an error instead of an empty list
+export const getSalesRangeStrict = async (outlet, from, to) => {
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const { data, error } = await supabase
+      .from("sales").select("*").eq("outlet_id", outlet)
+      .gte("date", from).lte("date", to)
+      .order("date", { ascending: false });
+    if (!error) return data.map(r => ({ ...r, outlet: r.outlet_id }));
+    lastError = error;
+    if (attempt < 3) await new Promise(res => setTimeout(res, attempt * 2000));
+  }
+  throw lastError;
+};
 
 // One month of sales totals for all outlets (read only)
 export const getSalesTotalsForMonth = async (month) => {

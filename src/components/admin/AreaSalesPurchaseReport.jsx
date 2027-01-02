@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { I } from "../../utils/icons";
-import { getInventoryMaster, getSales, getPurchases, getOutletInventory, getTransfers } from "../../db";
+import { getInventoryMaster, getSalesRangeStrict, getPurchases, getOutletInventory, getTransfers } from "../../db";
 import { AREAS, UNASSIGNED_AREA, getOutletArea } from "../../data/areas";
 import { today } from "../../utils/helpers";
 
@@ -218,6 +218,7 @@ export default function AreaSalesPurchaseReport({ outlets, toast_ }) {
   const cacheRef = useRef({}); // { [outletName]: { sales, purchases, inv } }
   const [dataVersion, setDataVersion] = useState(0);
   const printRef = useRef(null);
+  const cacheKey = (o) => `${o}|${fromDate}|${toDate}`;
 
   // ── Load master inventory (item/brand + supplier master data) once ──
   useEffect(() => {
@@ -284,25 +285,34 @@ export default function AreaSalesPurchaseReport({ outlets, toast_ }) {
 
   // ── Load raw Sales/Purchases/Outlet-Inventory for outlets not cached yet ──
   useEffect(() => {
-    const missing = outletsInScope.filter((o) => !cacheRef.current[o]);
-    if (missing.length === 0) return;
+  if (!fromDate || !toDate || fromDate > toDate) { setOutletsLoading(false); return; }
+  const missing = outletsInScope.filter((o) => !cacheRef.current[cacheKey(o)]);
+  if (missing.length === 0) { setOutletsLoading(false); return; }
     let cancelled = false;
     setOutletsLoading(true);
-    Promise.all(
-      missing.map(async (o) => {
-       const [sales, purchases, inv, transfers] = await Promise.all([
-          getSales(o),
-          getPurchases(o),
-          getOutletInventory(o),
-          getTransfers(o),
-        ]);
-        return [o, { sales, purchases, inv, transfers }];
-      })
-    )
-      .then((entries) => {
+        (async () => {
+      const entries = [];
+      for (let i = 0; i < missing.length; i += 3) {
+        if (cancelled) break;
+        const batch = await Promise.all(
+          missing.slice(i, i + 3).map(async (o) => {
+            const [sales, purchases, inv, transfers] = await Promise.all([
+              getSalesRangeStrict(o, fromDate, toDate),
+              getPurchases(o),
+              getOutletInventory(o),
+              getTransfers(o),
+            ]);
+            return [o, { sales, purchases, inv, transfers }];
+          })
+        );
+        entries.push(...batch);
+      }
+      return entries;
+    })()
+    .then((entries) => {
         if (cancelled) return;
         entries.forEach(([o, d]) => {
-          cacheRef.current[o] = d;
+          cacheRef.current[cacheKey(o)] = d;
         });
         setDataVersion((v) => v + 1);
       })
@@ -317,7 +327,7 @@ export default function AreaSalesPurchaseReport({ outlets, toast_ }) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outletsInScope]);
+  }, [outletsInScope, fromDate, toDate]);
 
   // ── Build the Outlet × Brand matrix (read-only aggregation, in memory) ──
   const matrix = useMemo(() => {
@@ -325,8 +335,9 @@ export default function AreaSalesPurchaseReport({ outlets, toast_ }) {
        const from = fromDate, to = toDate;
     if (!from || !to || from > to) return null;
 
+    if (outletsInScope.some((o) => !cacheRef.current[cacheKey(o)])) return null;
     const rows = outletsInScope.map((outlet) => {
-      const cached = cacheRef.current[outlet] || {};
+      const cached = cacheRef.current[cacheKey(outlet)] || {};
       const sales = cached.sales || [];
       const purchases = cached.purchases || [];
       const transfers = cached.transfers || [];
@@ -769,7 +780,7 @@ const stickyTotalRow = {
                 {displayRows.length === 0 && (
                   <tr>
                     <td colSpan={supplierItems.length + 2}>
-                      <div className="empty">No outlets/activity for this selection.</div>
+                      <div className="empty">{matrix ? "No outlets/activity for this selection." : "Data not loaded."}</div>
                     </td>
                   </tr>
                 )}

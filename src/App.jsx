@@ -21,10 +21,10 @@ import S_Crates from "./components/staff/S_Crates";
 import "../src/styles/global.css";
 import { supabase } from "./supabase";
 import {
-  getCOA,
+ 
   getCashLedger, addCashEntry, addCashEntryOnce, deleteCashEntryByRef, getCashBF, getCashBFDate, setCashBF,
   getCashDaySheetBalance, setCashDaySheetBalance,
-  addGLEntry, getGL,
+  addGLEntry,
   getAdminCount, createAdmin, verifyAdminLogin, signInAdminAuth,
   getUsernameOutlets, verifyClerkLogin, signInClerkAuth, getClerkProfile,
     getSales, getSalesRange, getInventoryMaster,
@@ -231,55 +231,6 @@ function LoginScreen({ onLogin }) {
   );
 }
 
-// ═══════════════════════════════════════════
-// GENERAL LEDGER (staff)
-// ═══════════════════════════════════════════
-function S_GL({ outlet }) {
-  const [accounts, setAccounts] = useState([]);
-  const [selAcc,   setSelAcc]   = useState("1001");
-  const [gl,       setGL]       = useState([]);
-
-  useEffect(() => { getCOA().then(setAccounts); }, []);
-  useEffect(() => {
-    getGL(outlet).then(rows => setGL(rows.filter(e => e.account_id === selAcc)));
-  }, [outlet, selAcc]);
-
-  const acc = accounts.find(a => a.id === selAcc);
-  let runBal = 0;
-
-  return (<>
-    <div style={{display:"flex",gap:9,alignItems:"center",marginBottom:12,flexWrap:"wrap"}}>
-      <label style={{fontSize:11,fontWeight:600,color:"var(--mut)"}}>Account:</label>
-      <select style={{padding:"6px 10px",background:"var(--s2)",border:"1px solid var(--bdr)",borderRadius:6,fontSize:12.5,color:"var(--txt)",outline:"none",width:300}}
-        value={selAcc} onChange={e=>setSelAcc(e.target.value)}>
-        {accounts.map(a=><option key={a.id} value={a.id}>{a.id} — {a.name}</option>)}
-      </select>
-      {acc&&<span className={`badge ${acc.stmt==="P&L"?"bb":"ba"}`}>{acc.type}</span>}
-      <button className="btn btnd btnsm no-print" onClick={()=>window.print()}>{I.print} Print</button>
-    </div>
-    <div className="card">
-      <div className="chd">
-        <div><h3>{selAcc} — {acc?.name||"Account"}</h3><p>General Ledger</p></div>
-      </div>
-      <div style={{padding:12}}>
-        <div className="lhd"><div className="lhc">Date</div><div className="lhc">Description</div><div className="lhc rt">Debit</div><div className="lhc rt">Credit</div><div className="lhc rt">Balance</div></div>
-        <div className="lrow lbf"><div className="lc mono">{today()}</div><div className="lc">Balance B/F</div><div className="lc"/><div className="lc"/><div className="lc lbal">Rs.0.00</div></div>
-        {gl.length===0&&<div className="empty">No entries for this account.</div>}
-        {gl.map(e=>{
-          runBal+=(e.debit||0)-(e.credit||0);
-          return <div className="lrow" key={e.id}>
-            <div className="lc mono">{e.date}</div>
-            <div className="lc">{e.description}</div>
-            <div className="lc lin">{e.debit?`Rs.${fmt(e.debit)}`:""}</div>
-            <div className="lc lout">{e.credit?`Rs.${fmt(e.credit)}`:""}</div>
-            <div className="lc lbal">Rs.{fmt(runBal)}</div>
-          </div>;
-        })}
-        <div className="lrow lcd"><div className="lc mono">{today()}</div><div className="lc">Balance C/D</div><div className="lc"/><div className="lc"/><div className="lc lbal cg">Rs.{fmt(runBal)}</div></div>
-      </div>
-    </div>
-  </>);
-}
 
 // ═══════════════════════════════════════════
 // CASH LEDGER (staff)
